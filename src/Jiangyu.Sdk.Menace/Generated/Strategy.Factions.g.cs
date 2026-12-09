@@ -10,7 +10,7 @@ public static partial class Factions
     public static int Trust(global::Il2CppMenace.Strategy.StoryFaction self) => self.GetTotalTrust();
 
     /// <summary>The faction's current trust level.</summary>
-    public static int TrustLevel(global::Il2CppMenace.Strategy.StoryFaction self) => self.GetTrustLevel();
+    public static int TrustLevel(global::Il2CppMenace.Strategy.StoryFaction self) => self.GetCurrentTrustLevel();
 
     /// <summary>The faction's current status.</summary>
     public static global::Il2CppMenace.Strategy.StoryFactionStatus Status(global::Il2CppMenace.Strategy.StoryFaction self) => self.GetStatus();

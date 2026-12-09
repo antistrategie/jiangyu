@@ -13,7 +13,7 @@
       "group": "Strategy.Factions",
       "name": "TrustLevel",
       "onType": "Il2CppMenace.Strategy.StoryFaction",
-      "method": "GetTrustLevel",
+      "method": "GetCurrentTrustLevel",
       "receiver": "self",
       "summary": "The faction's current trust level."
     },

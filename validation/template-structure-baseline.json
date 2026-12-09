@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-01T14:50:27.6284103+00:00",
-  "gameAssemblyHash": "877622dd02ed79f6a3a37580b5cd9be12e29012bbd6f15a9c80cf917af1373db",
+  "generatedAt": "2026-12-09T15:22:54.5031683+00:00",
+  "gameAssemblyHash": "72c2312fc12a32469442b1167bc7137756df64645981aa79cfd5e0d24cd3f00f",
   "types": [
     {
       "typeName": "Menace.Tactical.EntityLootEntry",
@@ -37,7 +37,7 @@
     {
       "typeName": "Menace.Tactical.EntityProperties",
       "category": "supportType",
-      "fieldCount": 104,
+      "fieldCount": 103,
       "sampleNames": [
         "building_military_1x1_bunker",
         "enemy.pirate_scavengers",
@@ -202,11 +202,6 @@
         },
         {
           "name": "ArmorDamageSustainedMult",
-          "kind": "float",
-          "fieldTypeName": "Single"
-        },
-        {
-          "name": "DamageSustainedSquadLeaderMult",
           "kind": "float",
           "fieldTypeName": "Single"
         },
@@ -572,7 +567,8 @@
       "category": "supportType",
       "fieldCount": 3,
       "sampleNames": [
-        "player_vehicle.generic_heavy_attack_walker",
+        "enemy.construct_guncrawler_tier1",
+        "enemy.construct_soldier_tier1",
         "player_vehicle.modular_ifv"
       ],
       "fields": [
@@ -638,7 +634,7 @@
     {
       "typeName": "EntityTemplate",
       "category": "template",
-      "fieldCount": 111,
+      "fieldCount": 114,
       "sampleNames": [
         "enemy.pirate_scavengers",
         "player_squad.darby"
@@ -655,9 +651,19 @@
           "fieldTypeName": "String"
         },
         {
+          "name": "ContentVisibility",
+          "kind": "enum",
+          "fieldTypeName": "Menace.Tools.ContentVisibilityType"
+        },
+        {
           "name": "m_LocaState",
           "kind": "enum",
           "fieldTypeName": "Menace.Tools.LocaState"
+        },
+        {
+          "name": "ReqCampaignVersion",
+          "kind": "int",
+          "fieldTypeName": "Int32"
         },
         {
           "name": "Title",
@@ -1190,6 +1196,11 @@
           "storage": "reference"
         },
         {
+          "name": "PriorityLootableEnemy",
+          "kind": "bool",
+          "fieldTypeName": "Boolean"
+        },
+        {
           "name": "Loot",
           "kind": "array",
           "fieldTypeName": "System.Collections.Generic.List`1<Menace.Tactical.EntityLootEntry>",
@@ -1248,7 +1259,7 @@
     {
       "typeName": "SkillTemplate",
       "category": "template",
-      "fieldCount": 125,
+      "fieldCount": 129,
       "sampleNames": [
         "active.change_plates",
         "passive.ammo_armor_piercing"
@@ -1265,9 +1276,19 @@
           "fieldTypeName": "String"
         },
         {
+          "name": "ContentVisibility",
+          "kind": "enum",
+          "fieldTypeName": "Menace.Tools.ContentVisibilityType"
+        },
+        {
           "name": "m_LocaState",
           "kind": "enum",
           "fieldTypeName": "Menace.Tools.LocaState"
+        },
+        {
+          "name": "ReqCampaignVersion",
+          "kind": "int",
+          "fieldTypeName": "Int32"
         },
         {
           "name": "Title",
@@ -1502,6 +1523,11 @@
           "name": "IsHidden",
           "kind": "bool",
           "fieldTypeName": "Boolean"
+        },
+        {
+          "name": "IsBlockedBy",
+          "kind": "enum",
+          "fieldTypeName": "Menace.Tactical.EntityFlags"
         },
         {
           "name": "Shape",
@@ -1823,23 +1849,28 @@
           "fieldTypeName": "Boolean"
         },
         {
+          "name": "PickOneSoundRandomly",
+          "kind": "bool",
+          "fieldTypeName": "Boolean"
+        },
+        {
           "name": "SoundsOnBeforeUse",
           "kind": "array",
-          "fieldTypeName": "System.Collections.Generic.List`1<ID>",
+          "fieldTypeName": "ID[]",
           "elementTypeName": "ID",
           "storage": "inline"
         },
         {
           "name": "SoundsOnUse",
           "kind": "array",
-          "fieldTypeName": "System.Collections.Generic.List`1<ID>",
+          "fieldTypeName": "ID[]",
           "elementTypeName": "ID",
           "storage": "inline"
         },
         {
           "name": "SoundsOnAttackPerElement",
           "kind": "array",
-          "fieldTypeName": "System.Collections.Generic.List`1<ID>",
+          "fieldTypeName": "ID[]",
           "elementTypeName": "ID",
           "storage": "inline"
         },
@@ -1851,42 +1882,42 @@
         {
           "name": "SoundsOnAttack",
           "kind": "array",
-          "fieldTypeName": "System.Collections.Generic.List`1<ID>",
+          "fieldTypeName": "ID[]",
           "elementTypeName": "ID",
           "storage": "inline"
         },
         {
           "name": "SoundsOnHit",
           "kind": "array",
-          "fieldTypeName": "System.Collections.Generic.List`1<ID>",
+          "fieldTypeName": "ID[]",
           "elementTypeName": "ID",
           "storage": "inline"
         },
         {
           "name": "SoundsOnElementDestroyed",
           "kind": "array",
-          "fieldTypeName": "System.Collections.Generic.List`1<ID>",
+          "fieldTypeName": "ID[]",
           "elementTypeName": "ID",
           "storage": "inline"
         },
         {
           "name": "SoundsOnBeforeUseFar",
           "kind": "array",
-          "fieldTypeName": "System.Collections.Generic.List`1<ID>",
+          "fieldTypeName": "ID[]",
           "elementTypeName": "ID",
           "storage": "inline"
         },
         {
           "name": "SoundsOnUseFar",
           "kind": "array",
-          "fieldTypeName": "System.Collections.Generic.List`1<ID>",
+          "fieldTypeName": "ID[]",
           "elementTypeName": "ID",
           "storage": "inline"
         },
         {
           "name": "SoundsOnAttackPerElementFar",
           "kind": "array",
-          "fieldTypeName": "System.Collections.Generic.List`1<ID>",
+          "fieldTypeName": "ID[]",
           "elementTypeName": "ID",
           "storage": "inline"
         },
@@ -1898,7 +1929,7 @@
         {
           "name": "SoundsOnAttackFar",
           "kind": "array",
-          "fieldTypeName": "System.Collections.Generic.List`1<ID>",
+          "fieldTypeName": "ID[]",
           "elementTypeName": "ID",
           "storage": "inline"
         },
@@ -1914,7 +1945,7 @@
     {
       "typeName": "UnitLeaderTemplate",
       "category": "template",
-      "fieldCount": 43,
+      "fieldCount": 44,
       "sampleNames": [
         "pilot.achilleas",
         "squad_leader.darby"
@@ -1931,9 +1962,19 @@
           "fieldTypeName": "String"
         },
         {
+          "name": "ContentVisibility",
+          "kind": "enum",
+          "fieldTypeName": "Menace.Tools.ContentVisibilityType"
+        },
+        {
           "name": "m_LocaState",
           "kind": "enum",
           "fieldTypeName": "Menace.Tools.LocaState"
+        },
+        {
+          "name": "ReqCampaignVersion",
+          "kind": "int",
+          "fieldTypeName": "Int32"
         },
         {
           "name": "m_Guid",
@@ -1961,9 +2002,11 @@
           "fieldTypeName": "Int32"
         },
         {
-          "name": "HiringSelectBarkSound",
-          "kind": "object",
-          "fieldTypeName": "ID"
+          "name": "HiringSelectBarkSounds",
+          "kind": "array",
+          "fieldTypeName": "ID[]",
+          "elementTypeName": "ID",
+          "storage": "inline"
         },
         {
           "name": "HiredBarkSound",
@@ -2055,17 +2098,12 @@
           "fieldTypeName": "UnityEngine.Sprite"
         },
         {
-          "name": "SlotFactionBackground",
-          "kind": "reference",
-          "fieldTypeName": "UnityEngine.Texture2D"
-        },
-        {
           "name": "SlotBadge",
           "kind": "reference",
           "fieldTypeName": "UnityEngine.Sprite"
         },
         {
-          "name": "BigBackground",
+          "name": "SlotFactionBackground",
           "kind": "reference",
           "fieldTypeName": "UnityEngine.Texture2D"
         },
@@ -2152,7 +2190,7 @@
     {
       "typeName": "WeaponTemplate",
       "category": "template",
-      "fieldCount": 50,
+      "fieldCount": 55,
       "sampleNames": [
         "construct.weapon.skirmisher_anti_tank_rifle",
         "weapon.generic_assault_rifle_tier1_ARC_762"
@@ -2169,9 +2207,19 @@
           "fieldTypeName": "String"
         },
         {
+          "name": "ContentVisibility",
+          "kind": "enum",
+          "fieldTypeName": "Menace.Tools.ContentVisibilityType"
+        },
+        {
           "name": "m_LocaState",
           "kind": "enum",
           "fieldTypeName": "Menace.Tools.LocaState"
+        },
+        {
+          "name": "ReqCampaignVersion",
+          "kind": "int",
+          "fieldTypeName": "Int32"
         },
         {
           "name": "Title",
@@ -2201,6 +2249,11 @@
           "storage": "reference"
         },
         {
+          "name": "LootCondition",
+          "kind": "object",
+          "fieldTypeName": "Menace.Conversations.ConversationCondition"
+        },
+        {
           "name": "Rarity",
           "kind": "int",
           "fieldTypeName": "Int32"
@@ -2219,6 +2272,16 @@
           "name": "BlackMarketMaxQuantity",
           "kind": "int",
           "fieldTypeName": "Int32"
+        },
+        {
+          "name": "BlackMarketCondition",
+          "kind": "object",
+          "fieldTypeName": "Menace.Conversations.ConversationCondition"
+        },
+        {
+          "name": "RewardAndEventCondition",
+          "kind": "object",
+          "fieldTypeName": "Menace.Conversations.ConversationCondition"
         },
         {
           "name": "IconEquipment",

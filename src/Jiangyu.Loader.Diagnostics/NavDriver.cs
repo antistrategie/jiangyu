@@ -317,7 +317,7 @@ internal static class NavDriver
                         {
                             var maxSupplies = strategy.GetMissionSupplies(mission);
                             var costs = prep.UpdateSupplies(maxSupplies);
-                            prep.StartMission(costs, maxSupplies);
+                            MissionPrepUIScreen.StartMission(costs, maxSupplies);
                         }
                         catch (Exception ex)
                         {

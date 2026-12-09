@@ -89,7 +89,8 @@ Every verb in the `Jiangyu.Game` namespace, generated from the SDK. Verbs are pl
 | --- | --- |
 | `Market.AddItem(BaseItem, int)` | Add an existing item instance to the black market with an optional remaining timeout. |
 | `Market.CountItemInstances(BaseItemTemplate, BlackMarketStackType, int)` | How many instances of the given template, stack type and remaining timeout the market holds. |
-| `Market.FillBlueprintVouchers` | Top up the market's blueprint vouchers and tokens. Returns false when none were added. |
+| `Market.FillBlueprintVouchers` | Top up the market's blueprint vouchers. Returns false while the campaign has not unlocked blueprint vouchers. |
+| `Market.FillTokens` | Top up the market's tokens. |
 | `Market.Refresh` | Restock the black market, decrementing remaining timeouts and resetting the restock counter, then return the number of regular-stock items afterwards. This restocks only; it does not replicate the rest of an operation-finished pass. It runs the game's Restock, so it publishes the BlackMarketRestocked hook. Do not call it from a handler of that hook. |
 | `Market.RemoveItem(BaseItem)` | Remove an item instance from the black market. Returns false when it is not present. |
 | `Market.Restock(bool, bool)` | Restock the black market to its configured stock, optionally decrementing remaining timeouts and resetting the restock counter. |

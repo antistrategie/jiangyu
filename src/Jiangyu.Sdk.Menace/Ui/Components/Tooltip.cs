@@ -186,7 +186,7 @@ public sealed class Tooltip
     /// </summary>
     public Tooltip StatBar(string name, float value, float max, bool biggerIsBetter = true, Func<Tooltip> nested = null)
     {
-        try { (_pendingStats ??= new TooltipStats()).AddStat(name, value, max, 0f, biggerIsBetter, NoColor, 0, 0, 0f, NestedFunc(nested)); }
+        try { (_pendingStats ??= new TooltipStats()).AddStat(name, value, max, 0f, biggerIsBetter, NoColor, 0, 0, 0f, _isPercentage: false, _createTooltipFunc: NestedFunc(nested)); }
         catch (Exception ex) { Log.Warn($"Tooltip.StatBar failed: {ex.Message}"); }
         return this;
     }

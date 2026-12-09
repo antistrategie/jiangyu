@@ -20,20 +20,24 @@ for the reference-array pattern.
 | `AttachmentPointName` | string | `String` |
 | `Prefab` | reference | `UnityEngine.GameObject` |
 
-3 fields, stable across all 3 observed elements in 2 templates. Exact match to legacy
+3 fields, stable across all 5 observed elements in 3 templates. Exact match to legacy
 `embedded_classes` definition in field names, types, and order.
 
 ### Observations
 
-- sparse in practice: 2 of 16+ inspected EntityTemplates had populated arrays
-- populated on vehicle entities (IFV headlight containers, walker mount points)
-- the `Prefab` reference can be null (observed on `player_vehicle.generic_heavy_attack_walker`)
-- `AttachmentPointName` references bone names on the entity's skeleton (`bone_body`, `mount02`)
+- sparse in practice: 7 EntityTemplates have populated arrays, 6 of them construct enemies
+- populated on the modular IFV (headlight containers) and on construct enemies (light containers
+  on the eye and the weapon)
+- every current element has a `Prefab`
+- `AttachmentPointName` names a transform in the entity's model (`bone_body`,
+  `evil_eye_socket`, `Torso_Bone`, `muzzle2`)
 
 ### Samples
 
-- `player_vehicle.modular_ifv` — 2 elements (headlight containers on `bone_body`)
-- `player_vehicle.generic_heavy_attack_walker` — 1 element (null prefab on `mount02`)
+- `player_vehicle.modular_ifv`: 2 elements (headlight containers on `bone_body`)
+- `enemy.construct_soldier_tier1`: 1 element (`EvilEyeContainer` on `evil_eye_socket`)
+- `enemy.construct_guncrawler_tier1`: 2 elements (`EvilEyeContainer` on `Torso_Bone`,
+  `EvilEyeWeaponContainer` on `muzzle2`)
 
 ## EntityLootEntry
 
@@ -115,5 +119,6 @@ types show exact serialised-field matches to legacy.
 ## Investigation notes
 
 - `legacy/2026-04-15-prefabattachment-support-type-spot-check.md`
+- [`../investigations/2026-12-10-game-update-reaudit.md`](../investigations/2026-12-10-game-update-reaudit.md) (the current `PrefabAttachment` samples)
 - `legacy/2026-04-15-entitytemplate-array-element-types-spot-check.md`
 - `legacy/2026-04-15-skillonsurfacedefinition-support-type-spot-check.md`
