@@ -25,25 +25,60 @@ internal sealed class ModStatePersistencePatch : IHarmonyPatchModule
     public void Install(HarmonyLib.Harmony harmony, LoaderHarmonyPatchContext context)
     {
         _log = context.Log;
-        Patch(harmony, "Il2CppMenace.Strategy.SaveSystem", "Save", nameof(SavePostfix));
+        Patch(harmony, "Il2CppMenace.Strategy.SaveSystem", "Save", nameof(SavePostfix), nameof(SavePrefix));
         Patch(harmony, "Il2CppMenace.Strategy.SaveSystem", "ExecLoad", nameof(ExecLoadPostfix));
         Patch(harmony, "Il2CppMenace.Strategy.SaveSystem", "Delete", nameof(DeletePostfix));
         Patch(harmony, "Il2CppMenace.States.StrategyState", "CreateNewGame", nameof(CreateNewGamePostfix));
     }
 
-    private static void Patch(HarmonyLib.Harmony harmony, string typeName, string method, string postfix)
-        => HarmonyPatching.TryPostfix(harmony, typeName, method, typeof(ModStatePersistencePatch), postfix, _log, "mod state");
+    private static void Patch(HarmonyLib.Harmony harmony, string typeName, string method, string postfix, string prefix = null)
+        => HarmonyPatching.TryPostfix(harmony, typeName, method, typeof(ModStatePersistencePatch), postfix, _log, "mod state", prefix);
 
-    private static void SavePostfix(string __1, string __2)
+    // JIANGYU-CONTRACT: Save writes every save to a temporary file and copies that over the latest
+    // alias before the slot. A call that writes nothing returns before the alias copy and leaves the
+    // alias as it was. TitleUIScreen.OnOpened calls Save at every boot to the title and every quit
+    // to it, and MissionSelectUIScreen.OnUpdate at every visit to mission select that makes no
+    // autosave. Both calls write only for a loaded Ironman campaign. Writing sidecars for a call
+    // that wrote nothing would hand the state in memory, empty at boot and newer than the save at
+    // mission select, to the newest save, so the alias's write time and length, read on both sides
+    // of the call, tell a save from a call that wrote nothing. Valid for the current MENACE save system, from the
+    // disassembly of SaveSystem.Save, see
+    // docs/research/investigations/2026-12-11-save-without-a-campaign.md.
+    private static void SavePrefix(out (DateTime Time, long Length)? __state)
+    {
+        __state = null;
+        try
+        {
+            __state = Stamp(SaveSystem.GetLatestSaveFilePath());
+        }
+        catch { }
+    }
+
+    private static void SavePostfix(string __1, string __2, (DateTime Time, long Length)? __state)
     {
         var store = Store;
         if (store == null)
             return;
         try
         {
-            ModStateSidecarRepair.RunOnce(_log);
             var latest = SaveSystem.GetLatestSaveFilePath();
-            // The game moves the finished save into place before this postfix runs, so File.Exists
+            var stamp = Stamp(latest);
+            // An alias that cannot be read on either side cannot tell a save from a call that wrote
+            // nothing, and writing for the latter deletes or overwrites the newest save's sidecars,
+            // so the sidecars are left alone and the failure is logged.
+            if (__state == null || stamp == null)
+            {
+                var alias = string.IsNullOrEmpty(latest) ? "the latest save" : latest;
+                _log.Warning($"mod state: could not read {alias}, sidecars left as they are");
+                return;
+            }
+            if (stamp.Value == __state.Value)
+            {
+                LoaderDebug.Write(_log, "mod state: save wrote no file, sidecars left as they are");
+                return;
+            }
+            ModStateSidecarRepair.RunOnce(_log);
+            // The game copies the finished save into place before this postfix runs, so File.Exists
             // is what tells the resolver a derived path missed the file that was actually written.
             string derived = null;
             string Derive(string name) => derived = SaveNameFold.PathForName(name);
@@ -78,6 +113,27 @@ internal sealed class ModStatePersistencePatch : IHarmonyPatchModule
         catch (Exception ex)
         {
             _log.Error($"mod state: save postfix failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    // A file's last write time and length, a length of -1 when there is no file, or null when the
+    // file cannot be read. FileInfo.Exists answers false for a read that fails, so the properties
+    // are read directly: a failed read throws its own error from either one, and Length throws
+    // FileNotFoundException for a file that is not there, or on a drive that is not ready.
+    private static (DateTime Time, long Length)? Stamp(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return (info.LastWriteTimeUtc, info.Length);
+        }
+        catch (FileNotFoundException)
+        {
+            return (DateTime.MinValue, -1L);
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -150,12 +206,13 @@ internal sealed class ModStatePersistencePatch : IHarmonyPatchModule
         }
     }
 
-    // JIANGYU-CONTRACT: Save writes one temporary file, copies it onto the latest alias and then
-    // moves it to the real slot, so the alias and the file just written are byte identical. That
+    // JIANGYU-CONTRACT: Save writes one temporary file and copies it onto the latest alias and then
+    // onto the real slot, so the alias and the file just written are byte identical. That
     // makes the alias an exact fingerprint for the save being written, where mtime alone can be
-    // beaten by a concurrent autosave. Valid for the current MENACE save system; verified by
+    // beaten by a concurrent autosave. Valid for the current MENACE save system, verified by
     // disassembling Menace.Strategy.SaveSystem.Save and comparing latest.save against the save it
-    // aliases on disk, see docs/research/investigations/2026-08-04-save-file-name-derivation.md.
+    // aliases on disk, see docs/research/investigations/2026-08-04-save-file-name-derivation.md and
+    // docs/research/investigations/2026-12-11-save-without-a-campaign.md.
     // Saves run to megabytes and this sits in a save postfix on the game thread, so the comparison
     // streams both files through fixed buffers instead of holding either one whole.
     private static bool ContentsMatch(string left, string right)

@@ -8,7 +8,8 @@ namespace Jiangyu.Loader.Runtime.Patching;
 
 /// <summary>
 /// Shared helper for the loader's Harmony patch modules: resolve a game method by
-/// name and attach a postfix, logging each failure mode under a module label.
+/// name and attach a postfix, and the prefix it pairs with when one is named, logging
+/// each failure mode under a module label.
 /// </summary>
 internal static class HarmonyPatching
 {
@@ -28,7 +29,8 @@ internal static class HarmonyPatching
 
     public static void TryPostfix(
         HarmonyLib.Harmony harmony, string typeName, string method,
-        Type postfixType, string postfixName, MelonLogger.Instance log, string label)
+        Type postfixType, string postfixName, MelonLogger.Instance log, string label,
+        string prefixName = null)
     {
         var type = AccessTools.TypeByName(typeName);
         if (type == null)
@@ -46,7 +48,11 @@ internal static class HarmonyPatching
 
         try
         {
-            harmony.Patch(target, postfix: new HarmonyMethod(postfixType, postfixName));
+            // Both go on in one call, so a postfix that relies on its prefix never runs alone.
+            harmony.Patch(
+                target,
+                prefix: prefixName == null ? null : new HarmonyMethod(postfixType, prefixName),
+                postfix: new HarmonyMethod(postfixType, postfixName));
             Installed(log, $"{label}: patched {typeName}.{method}");
         }
         catch (Exception ex)
