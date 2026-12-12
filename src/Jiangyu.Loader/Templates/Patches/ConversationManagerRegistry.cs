@@ -24,10 +24,11 @@ namespace Jiangyu.Loader.Templates;
 ///     candidate list, which is what the matcher consults at trigger time.</description></item>
 /// </list>
 /// <para>A clone created at runtime after the manager's constructor has run
-/// is invisible to those indexes. This registry handles both orderings:
-/// clones registered before any matching manager is constructed (injected at
-/// manager-construction time), and managers constructed before a clone is
-/// registered (injected at clone-registration time).</para>
+/// is invisible to those indexes, so each clone is injected into every live
+/// manager when it is registered. A manager constructed later builds its
+/// indexes from <c>ConversationTemplate.GetAll()</c>, which carries the
+/// clones (<see cref="AddClonesToGameList"/>), and the replay when the
+/// registry first sees it finds them already present.</para>
 ///
 /// <para>Per-manager and per-clone-type reflection is cached on first use.
 /// The replay path (RegisterManager → all known clones) batches the master-
@@ -166,6 +167,61 @@ internal static class ConversationManagerRegistry
 
         foreach (var managerCache in managersSnapshot)
             InjectSingleCloneIntoManager(managerCache, prepared);
+    }
+
+    /// <summary>
+    /// Adds every registered clone to the game's own list of conversations, the static
+    /// <c>ConversationTemplate.s_AllConversationTemplates</c> behind <c>GetAll()</c>.
+    ///
+    /// <para>The game fills that list once, from <c>Resources.LoadAll("Data/Conversations")</c>,
+    /// which returns assets and never a runtime copy. <c>GetByPath</c> and <c>TryGetByPath</c>
+    /// search it when a save is read. A clone missing from it comes back as null: its pending
+    /// event loses its template, which throws in <c>EventMessageElement.Init</c> and leaves the
+    /// system map screen unusable, and its repetition count is dropped.</para>
+    ///
+    /// <para>Managers are built from the same list, so one constructed after this call already
+    /// holds its clones. Both this and injection compare native pointers and add nothing twice,
+    /// so a repeat call is a no-op.</para>
+    /// </summary>
+    public static void AddClonesToGameList()
+    {
+        PreparedClone[] snapshot;
+        lock (Sync) snapshot = Clones.ToArray();
+        if (snapshot.Length == 0) return;
+        var conversationType = snapshot[0].CloneType;
+        var clones = snapshot.Select(prepared => prepared.TypedWrapper).ToArray();
+
+        try
+        {
+            // Il2CppInterop exposes the private static field as a public static property.
+            var list = conversationType.GetProperty(
+                "s_AllConversationTemplates", BindingFlags.Public | BindingFlags.Static);
+            var getAll = conversationType.GetMethod(
+                "GetAll", BindingFlags.Public | BindingFlags.Static,
+                binder: null, types: Type.EmptyTypes, modifiers: null);
+            if (list == null || !list.CanWrite || getAll == null)
+            {
+                _log?.Warning("  Conversation list: ConversationTemplate.GetAll or s_AllConversationTemplates not found. A save will lose track of cloned conversations.");
+                return;
+            }
+
+            var current = getAll.Invoke(null, null);
+            var missing = WithoutAlreadyPresent(current, clones);
+            if (missing.Count == 0) return;
+
+            if (!Il2CppCollectionReflection.TryRebuildReferenceArrayBatch(
+                    current, list.PropertyType, conversationType, missing, out var extended, out var error))
+            {
+                _log?.Warning($"  Conversation list: adding {missing.Count} clone(s) failed: {error}");
+                return;
+            }
+            list.SetValue(null, extended);
+            _log?.Debug($"  Conversation list: {missing.Count} clone(s) added to the game's list.");
+        }
+        catch (Exception ex)
+        {
+            _log?.Warning($"  Conversation list: adding clones threw: {ex.InnerException?.Message ?? ex.Message}");
+        }
     }
 
     /// <summary>Called by <see cref="TemplateCloneApplier.RunPostPatchHooks"/>

@@ -274,6 +274,11 @@ internal sealed class TemplateCloneEarlyInjectionPatch : IHarmonyPatchModule
             ? "LoadGame"
             : $"{__originalMethod.DeclaringType?.Name}.{__originalMethod.Name}";
         EnsureClonesNow(trigger);
+
+        // A save resolves its conversations through ConversationTemplate.GetAll(). Anything
+        // that cleared the game's list since the clone pass would leave every cloned
+        // conversation in this save unresolved.
+        ConversationManagerRegistry.AddClonesToGameList();
     }
 
     private static void EnsureClonesNow(string trigger)

@@ -78,6 +78,7 @@ internal class ReplacementCoordinator
                 new AudioReplacementPatch(_catalog.Assets),
                 new Jiangyu.Loader.Replacements.ElementSpawnReplacementPatch(this),
                 new ConversationManagerTrackingPatch(),
+                new SavedEventGuardPatch(),
                 new InventoryFilterPatch(),
                 new ModularVehicleSpawnGuardPatch(),
                 new SuppressionHandlerGuardPatch(),

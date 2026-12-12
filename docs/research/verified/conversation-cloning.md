@@ -66,9 +66,7 @@ in its constructor:
   `GetAvailableConversationTemplates(trigger)` hot path.
 
 A clone created at runtime, after a manager's constructor has run, is
-invisible to those indexes. Cache-invalidating
-`ConversationTemplate.s_AllConversationTemplates` doesn't help: each
-manager owns its own snapshot.
+invisible to those indexes.
 
 Jiangyu's `ConversationManagerRegistry` solves this by tracking live
 managers and injecting clones into both indexes. The mutable per-trigger
