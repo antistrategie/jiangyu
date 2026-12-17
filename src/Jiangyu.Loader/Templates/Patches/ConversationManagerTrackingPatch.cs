@@ -9,21 +9,22 @@ namespace Jiangyu.Loader.Templates;
 /// <summary>
 /// Harmony prefix on
 /// <c>BaseConversationManager.GetAvailableConversationTemplates</c>
-/// (inherited unchanged by every concrete subclass). MENACE's matcher
-/// calls this method per trigger to get its candidate list; the prefix
-/// runs BEFORE that body, captures <c>__instance</c>, and hands it to
-/// <see cref="ConversationManagerRegistry"/>, which injects any pending
-/// cloned ConversationTemplates into the manager's per-trigger bucket
-/// dictionary. The method body then reads the (now-extended) bucket
-/// and returns the candidate list with our clones included — even on
-/// the very first dispatch after a manager constructs.
+/// (inherited unchanged by every concrete subclass). The manager's
+/// constructor calls this method per trigger while it fills its
+/// per-trigger buckets, and MENACE's matcher calls it per trigger to get
+/// its candidate list. The prefix runs BEFORE that body, captures
+/// <c>__instance</c>, and hands it to <see cref="ConversationManagerRegistry"/>,
+/// which injects the cloned ConversationTemplates the manager does not
+/// file itself into its per-trigger bucket dictionary. A manager is
+/// therefore registered from inside its own constructor, and its first
+/// dispatch already sees every clone.
 ///
 /// We patch this method rather than the manager constructors because
 /// Il2CppInterop's IL2CPP-side patch backend rejects ctor patches on
 /// derived types ("Derived classes must provide an implementation").
 /// Method-level patches go through the normal handler path cleanly.
 /// Patching the matcher's per-trigger entry point is also the earliest
-/// reliable hook in the dispatch chain — anything later (e.g.
+/// reliable hook in the dispatch chain. Anything later (e.g.
 /// <c>TryFindSpeakerForRole</c>) runs after the candidate list has
 /// already been snapshot, so injection there would miss the first
 /// dispatch.

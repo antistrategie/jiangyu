@@ -98,7 +98,12 @@ four mapped manager classes.
   `s_AllConversationTemplates`, compared by native pointer. It runs after each clone pass that
   registers a conversation, and before a save is read (the save-load prefixes of
   `TemplateCloneEarlyInjectionPatch`). A manager constructed afterwards holds its clones from its
-  constructor, and the registry's replay finds nothing to add.
+  constructor, which also files them into its trigger buckets. The constructor reaches those
+  buckets through `GetAvailableConversationTemplates`, so the registry's replay runs part way
+  through that loop, and it leaves out every clone `m_ConversationTemplates` already holds. An
+  append there would come before the constructor's own unchecked `List.Add` and leave a second
+  copy, which `RemoveRepeatedConversations` does not remove, so a one-time event would play twice
+  and every cloned bark would be drawn twice as often.
 - `SavedEventGuardPatch`, a postfix on `EventManager.ProcessSaveState`, drops the events whose
   template is null from `m_SystemMapEvents`, `m_MissionSelectEvents` and
   `m_CatastrophicAuthorityEvents`, and null entries from `m_ScheduledMenaceDetectedEvents`, when a
@@ -120,5 +125,8 @@ With `debug` in `UserData/jiangyu-flags` and no mod-side workaround deployed:
 4. Finish an operation. Expect the event not to play a second time.
 5. Load a save already written without the path (`bugtest15_2`). Expect
    `Saved event guard: dropped 1 event(s)...`, no blank message, and operations to be selectable.
-6. Play a mission with cloned barks. Expect each to play as before, none doubled, and
-   `masterArrayAdded=0` on the injection lines.
+6. Play a mission with cloned barks. Expect each to play at about vanilla frequency, and
+   `0 bucket append(s), N already filed by the manager, masterArrayAdded=0` on the injection
+   lines for `EventManager` and `TacticalBarksManager`.
+7. Save after a one-time cloned event has played, load that save and finish another operation.
+   Expect the event not to play again.

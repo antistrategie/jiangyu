@@ -27,8 +27,9 @@ namespace Jiangyu.Loader.Templates;
 /// is invisible to those indexes, so each clone is injected into every live
 /// manager when it is registered. A manager constructed later builds its
 /// indexes from <c>ConversationTemplate.GetAll()</c>, which carries the
-/// clones (<see cref="AddClonesToGameList"/>), and the replay when the
-/// registry first sees it finds them already present.</para>
+/// clones (<see cref="AddClonesToGameList"/>). It files those itself, so the
+/// replay when the registry first sees it leaves their buckets alone
+/// (<see cref="MasterArrayPointers"/>).</para>
 ///
 /// <para>Per-manager and per-clone-type reflection is cached on first use.
 /// The replay path (RegisterManager → all known clones) batches the master-
@@ -285,6 +286,12 @@ internal static class ConversationManagerRegistry
             return;
         }
 
+        if (FiledByManager(MasterArrayPointers(managerCache), prepared))
+        {
+            _log?.Debug($"  Conversation clone injection: already filed by {managerCache.ClassName}.");
+            return;
+        }
+
         var bucketsAdded = 0;
         foreach (var trigger in prepared.Triggers)
         {
@@ -322,10 +329,18 @@ internal static class ConversationManagerRegistry
         if (inactive > 0)
             _log?.Debug($"  Conversation clone injection: {inactive} Active=False clone(s) skipped (match vanilla bucket population).");
 
-        // Per-trigger bucket appends one-at-a-time (each is just a List.Add).
+        // Per-trigger bucket appends one-at-a-time (each is just a List.Add). Read before the
+        // master array is extended, so only the clones the constructor saw are left out.
         var bucketAppends = 0;
+        var filedByManager = MasterArrayPointers(managerCache);
+        var leftToManager = 0;
         foreach (var prepared in matching)
         {
+            if (FiledByManager(filedByManager, prepared))
+            {
+                leftToManager++;
+                continue;
+            }
             foreach (var trigger in prepared.Triggers)
             {
                 if (TryAppendToTriggerBucket(managerCache, trigger, prepared.TypedWrapper))
@@ -342,9 +357,27 @@ internal static class ConversationManagerRegistry
             _log?.Debug(
                 $"  Conversation clone injection: {matching.Count} clone(s) injected "
                 + $"into {managerCache.ClassName} "
-                + $"({bucketAppends} bucket append(s), masterArrayAdded={masterAddedCount}).");
+                + $"({bucketAppends} bucket append(s), {leftToManager} already filed by the manager, "
+                + $"masterArrayAdded={masterAddedCount}).");
         }
     }
+
+    // The native pointers in the manager's m_ConversationTemplates. The constructor files each of
+    // those templates into its trigger buckets with an unchecked List.Add, and the manager registers
+    // part way through that loop, so a clone in this set is left to the constructor. Null when the
+    // array cannot be read.
+    private static HashSet<IntPtr> MasterArrayPointers(ManagerCache managerCache)
+    {
+        if (managerCache.MasterArrayProp == null || !managerCache.TryGetManager(out var manager))
+            return null;
+        var array = managerCache.MasterArrayProp.GetValue(manager);
+        return array == null ? null : NativePointersIn(array, "appending to buckets");
+    }
+
+    private static bool FiledByManager(HashSet<IntPtr> filedByManager, PreparedClone prepared)
+        => filedByManager != null
+            && prepared.TypedWrapper is Il2CppObjectBase typed
+            && filedByManager.Contains(typed.Pointer);
 
     // -----------------------------------------------------------------
     // Trigger-bucket dictionary append (cheap, individual).

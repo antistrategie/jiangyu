@@ -2,6 +2,10 @@
 
 Changes relevant to modders building with Jiangyu, and to players running Jiangyu mods where they can see the difference. Entries are scoped Loader, Compiler, Studio, CLI, MCP or SDK.
 
+## 1.4.16
+
+- (Loader) Fixed one-time cloned events playing twice and cloned barks playing twice as often
+
 ## 1.4.15
 
 - (Loader) Fixed cloned conversations being lost on save load: a cloned event's message no longer locks the operations screen, and cloned conversations keep their play counts
