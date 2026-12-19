@@ -13,9 +13,13 @@ public static partial class Market
     [global::Jiangyu.Sdk.MutatingVerb]
     public static void Restock(bool p0, bool p1) { global::Il2CppMenace.States.StrategyState.Get().BlackMarket.Restock(p0, p1); }
 
-    /// <summary>Top up the market's blueprint vouchers and tokens. Returns false when none were added.</summary>
+    /// <summary>Top up the market's blueprint vouchers. Returns false while the campaign has not unlocked blueprint vouchers.</summary>
     [global::Jiangyu.Sdk.MutatingVerb]
-    public static bool FillBlueprintVouchers() => global::Il2CppMenace.States.StrategyState.Get().BlackMarket.TryFillupBlueprintVouchersAndTokens();
+    public static bool FillBlueprintVouchers() => global::Il2CppMenace.States.StrategyState.Get().BlackMarket.TryFillupBlueprintVouchers();
+
+    /// <summary>Top up the market's tokens.</summary>
+    [global::Jiangyu.Sdk.MutatingVerb]
+    public static void FillTokens() { global::Il2CppMenace.States.StrategyState.Get().BlackMarket.FillupTokens(); }
 
     /// <summary>Add an existing item instance to the black market with an optional remaining timeout.</summary>
     [global::Jiangyu.Sdk.MutatingVerb]

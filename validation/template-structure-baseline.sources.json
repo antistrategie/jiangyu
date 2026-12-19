@@ -38,7 +38,8 @@
       "typeName": "Menace.Tactical.PrefabAttachment",
       "sampleNames": [
         "player_vehicle.modular_ifv",
-        "player_vehicle.generic_heavy_attack_walker"
+        "enemy.construct_soldier_tier1",
+        "enemy.construct_guncrawler_tier1"
       ]
     },
     {

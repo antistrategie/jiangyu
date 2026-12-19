@@ -22,9 +22,18 @@
       "group": "Strategy.Market",
       "name": "FillBlueprintVouchers",
       "onType": "Il2CppMenace.Strategy.BlackMarket",
-      "method": "TryFillupBlueprintVouchersAndTokens",
+      "method": "TryFillupBlueprintVouchers",
       "receiver": "global::Il2CppMenace.States.StrategyState.Get().BlackMarket",
-      "summary": "Top up the market's blueprint vouchers and tokens. Returns false when none were added.",
+      "summary": "Top up the market's blueprint vouchers. Returns false while the campaign has not unlocked blueprint vouchers.",
+      "mutating": true
+    },
+    {
+      "group": "Strategy.Market",
+      "name": "FillTokens",
+      "onType": "Il2CppMenace.Strategy.BlackMarket",
+      "method": "FillupTokens",
+      "receiver": "global::Il2CppMenace.States.StrategyState.Get().BlackMarket",
+      "summary": "Top up the market's tokens.",
       "mutating": true
     },
     {

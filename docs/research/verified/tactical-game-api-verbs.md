@@ -42,10 +42,6 @@ Reads (verified returning live data):
   bool=opt allowMoveThroughActors) : bool` → `manager.ReturnProcess(process)`.
   The result list holds **world-space `Vector3` waypoints**, not tiles. The
   request/return bracket must wrap the call.
-- **Movement range.** `Actor.CalculateTilesInMovementRange()` returns an
-  already-completed Task when called from a main-thread frame in a live mission
-  (`IsCompleted` true), so reading `.Result` is safe in that context. Treated as
-  context-dependent until exercised off the active-actor frame.
 
 Mutation (verified end to end, opt-in):
 - **Spawn.** `TacticalManager.TrySpawnUnit(FactionType, EntityTemplate, Tile, out
@@ -72,9 +68,6 @@ Mutation (verified end to end, opt-in):
   typed method is exact and update-stable.
 - **Bracket every path query** with `RequestProcess` / `ReturnProcess`; the
   process is the unit of work, `FindPath` lives on it (not the manager).
-- **Do not assume the movement-range Task is synchronous off the active-actor
-  frame.** Verified completed-on-call only in the active-actor main-thread
-  context; inspect `IsCompleted` before reading `.Result` elsewhere.
 - **A verb that changes battlefield state belongs behind the game's own systems**
   (spawn/`Die` here), not a side ledger. Acquisition is via typed manager
   singletons and `StrategyState` typed properties — no offsets.
@@ -90,6 +83,8 @@ Mutation (verified end to end, opt-in):
 
 ## Open follow-ups
 
+- **Movement range.** `Actor.GetTilesInMovementRange()` returns a `HashSet<Tile>`
+  directly, in place of the Task the probe inspected. Not exercised in a live mission.
 - **Deeper `Die` triggers** (loot drops, death conversations, objective counting)
   are not separately verified; only roster removal, tile freeing, and HP → 0 are.
 - **Exact spawn placement** (does the unit land on the requested occupied/blocked

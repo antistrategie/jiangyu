@@ -1127,10 +1127,9 @@ internal sealed class TemplateCloneApplier
 
             // For ConversationTemplate, hand the clone to the registry so it
             // gets injected into every live conversation manager's per-trigger
-            // bucket dictionary. Cache invalidation alone isn't enough because
-            // each BaseConversationManager subclass builds its trigger buckets
-            // once in its constructor from a snapshot; clones added later are
-            // invisible without explicit injection.
+            // bucket dictionary. Each BaseConversationManager subclass builds its
+            // trigger buckets once, in its constructor, so a manager already alive
+            // never sees the clone otherwise.
             if (templateTypeName == "ConversationTemplate"
                 || resolvedType?.FullName == "Il2CppMenace.Conversations.ConversationTemplate")
             {
@@ -1151,14 +1150,14 @@ internal sealed class TemplateCloneApplier
             }
         }
 
-        // ConversationTemplate carries a static cache (s_AllConversationTemplates)
-        // that some callers consult. Null it so the next GetAll() rebuilds and
-        // any code path that uses the cache picks up our clone too.
+        // The game's own list of conversations (ConversationTemplate.GetAll()) holds only
+        // assets. A save names a conversation by its Path and loading looks it up in this
+        // list, and a manager built later takes its templates from it.
         if (applied > 0
             && (templateTypeName == "ConversationTemplate"
                 || resolvedType?.FullName == "Il2CppMenace.Conversations.ConversationTemplate"))
         {
-            InvalidateConversationTemplateCache(resolvedType, log);
+            ConversationManagerRegistry.AddClonesToGameList();
         }
 
         _appliedTypes.Add(templateTypeName);
@@ -1227,32 +1226,6 @@ internal sealed class TemplateCloneApplier
         catch (Exception ex)
         {
             log.Warning($"  SoundBank registration: RegisterBank threw: {ex.InnerException?.Message ?? ex.Message}");
-        }
-    }
-
-    private static void InvalidateConversationTemplateCache(Type resolvedType, LoaderLog log)
-    {
-        if (resolvedType == null) return;
-        // Il2CppInterop wraps native static fields as PUBLIC static properties
-        // on the wrapper, routed through il2cpp_field_static_set_value. The
-        // managed C# `private static` modifier from the original source is
-        // dropped in the wrapper.
-        var prop = resolvedType.GetProperty(
-            "s_AllConversationTemplates",
-            BindingFlags.Public | BindingFlags.Static);
-        if (prop == null || !prop.CanWrite)
-        {
-            log.Warning("  Conversation cache invalidation: s_AllConversationTemplates property not found or not writable.");
-            return;
-        }
-        try
-        {
-            prop.SetValue(null, null);
-            log.Debug("  Conversation cache invalidated: next GetAll() will rebuild from live objects.");
-        }
-        catch (Exception ex)
-        {
-            log.Warning($"  Conversation cache invalidation failed: {ex.InnerException?.Message ?? ex.Message}");
         }
     }
 

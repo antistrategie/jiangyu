@@ -66,9 +66,7 @@ in its constructor:
   `GetAvailableConversationTemplates(trigger)` hot path.
 
 A clone created at runtime, after a manager's constructor has run, is
-invisible to those indexes. Cache-invalidating
-`ConversationTemplate.s_AllConversationTemplates` doesn't help: each
-manager owns its own snapshot.
+invisible to those indexes.
 
 Jiangyu's `ConversationManagerRegistry` solves this by tracking live
 managers and injecting clones into both indexes. The mutable per-trigger
@@ -95,6 +93,26 @@ patch backend rejects ctor patches on derived types
 ([Il2CppInterop #87](https://github.com/BepInEx/Il2CppInterop/issues/87)).
 The lazy-on-first-use approach captures every manager that ever serves
 a bark.
+
+The constructor itself goes through the same method. After it sets
+`m_ConversationTemplates`, it walks that array and, for each trigger of
+each template, calls `GetAvailableConversationTemplates(trigger)` and
+adds the template to the returned list with no check for a copy
+already there. The prefix therefore registers the manager part way
+through that loop. Every template in `m_ConversationTemplates` is filed
+by the constructor, clones included once they are in `GetAll()`, so the
+registry leaves the buckets of any clone that array holds alone. An
+append at registration would come before the constructor reaches the
+clone, the bucket check would find nothing, and the constructor's own
+add would make a second copy. `RemoveRepeatedConversations` takes a
+played conversation out of each bucket with one `List.Remove`, so a
+duplicated one would play once more.
+
+A clone the array does not hold, such as one registered after the
+manager was built, is appended to the buckets and to
+`m_ConversationTemplates`. The constructor walks the array through a
+local it reads before the loop, so a clone the registry adds to
+`m_ConversationTemplates` during that loop is not filed a second time.
 
 ## Typed-vs-serialised refresh
 
