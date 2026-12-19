@@ -320,7 +320,7 @@ jobs:
           done
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3.0.4
+        uses: softprops/action-gh-release@v3.0.5
         with:
           name: ${{ github.ref_name }}
           body_path: release-notes.md
