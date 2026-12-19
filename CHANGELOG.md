@@ -5,6 +5,7 @@ Changes relevant to modders building with Jiangyu, and to players running Jiangy
 ## 1.4.16
 
 - (Loader) Fixed one-time cloned events playing twice and cloned barks playing twice as often
+- (Loader) Fixed mod handler templates not loading under MelonLoader 0.7.4
 
 ## 1.4.15
 

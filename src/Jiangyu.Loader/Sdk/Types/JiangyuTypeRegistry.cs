@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.Injection;
+using Il2CppInterop.Runtime.InteropTypes;
 using Jiangyu.Loader.Logging;
 
 namespace Jiangyu.Loader.Sdk.Types;
@@ -67,6 +70,7 @@ internal static class JiangyuTypeRegistry
 
     private static void Inject(JiangyuTypeEntry entry)
     {
+        InitialiseNativeBases(entry.ManagedType);
         if (entry.Interfaces.Count == 0)
         {
             ClassInjector.RegisterTypeInIl2Cpp(entry.ManagedType);
@@ -75,6 +79,43 @@ internal static class JiangyuTypeRegistry
 
         var options = new RegisterTypeOptions { Interfaces = new Il2CppInterfaceCollection(entry.Interfaces) };
         RegisterWithOptions.MakeGenericMethod(entry.ManagedType).Invoke(null, new object[] { options });
+    }
+
+    // ClassInjector copies the base class's vtable, and first initialises the base through a
+    // Class::Init it finds by signature. The signature Il2CppInterop 1.6 (MelonLoader 0.7.4) adds
+    // for Unity 2022.3 also matches MENACE's Unity 6000.0 build, in il2cpp_class_has_references,
+    // whose call there sets up fields only and leaves the vtable empty. A base the game has not
+    // used yet, such as SkillEventHandlerTemplate at boot, then fails the copy: an abstract base
+    // throws ArgumentOutOfRangeException and the type is never injected. mono_class_instance_size
+    // runs the real Class::Init before reading the size, so each native base is initialised
+    // through it first. Class::Init returns at once for a class already initialised.
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate uint ClassInstanceSize(IntPtr klass);
+
+    private static ClassInstanceSize _classInit;
+    private static bool _classInitResolved;
+
+    private static void InitialiseNativeBases(Type type)
+    {
+        if (!_classInitResolved)
+        {
+            _classInitResolved = true;
+            if (NativeLibrary.TryLoad("GameAssembly.dll", out var module)
+                && NativeLibrary.TryGetExport(module, "mono_class_instance_size", out var export))
+                _classInit = Marshal.GetDelegateForFunctionPointer<ClassInstanceSize>(export);
+        }
+
+        if (_classInit == null)
+            return;
+        // The managed interop roots above Il2CppSystem.Object have no native class.
+        for (var baseType = type.BaseType;
+             baseType != null && baseType != typeof(Il2CppObjectBase) && typeof(Il2CppObjectBase).IsAssignableFrom(baseType);
+             baseType = baseType.BaseType)
+        {
+            var klass = Il2CppClassPointerStore.GetNativeClassPointer(baseType);
+            if (klass != IntPtr.Zero)
+                _classInit(klass);
+        }
     }
 
     /// <summary>Resolve a ns:Name to its injected managed type, if registered.</summary>
