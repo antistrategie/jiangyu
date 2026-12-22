@@ -46,7 +46,7 @@ public static class UnityBundleInvoker
             if (string.IsNullOrEmpty(value))
                 continue;
             // Wrap path-like values (anything containing a separator) in
-            // quotes; bare-token values (e.g. -bundleName foo) get passed
+            // quotes; bare-token values (e.g. -runPrefabs true) get passed
             // through. Callers decide which shape they want.
             args.Add(value.Contains(' ') || value.Contains('/') || value.Contains('\\')
                 ? $"-{name} \"{value}\""

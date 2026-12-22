@@ -38,7 +38,6 @@ This directory is the map for Jiangyu's reverse-engineering and validation work.
   - Current fronts:
     - prefab and template cloning for new-content workflows
     - animation-related contracts and authoring paths
-    - runtime replacement identity beyond `sharedMesh.name` when variant-specific replacement is needed
     - post-update structural re-audits and edge-case contract checks
 
 ## How To Use These Docs

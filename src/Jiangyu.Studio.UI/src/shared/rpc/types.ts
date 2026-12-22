@@ -426,7 +426,7 @@ export interface CompileSummary {
   modName?: string | null;
   modVersion?: string | null;
   modAuthor?: string | null;
-  models: number;
+  prefabs: number;
   textures: number;
   sprites: number;
   audio: number;

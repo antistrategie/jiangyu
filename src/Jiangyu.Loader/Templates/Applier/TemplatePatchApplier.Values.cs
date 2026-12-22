@@ -869,7 +869,7 @@ internal sealed partial class TemplatePatchApplier
             return false;
         }
 
-        if (!Jiangyu.Shared.Replacements.AssetCategory.IsSupported(targetType.Name))
+        if (!Jiangyu.Shared.Assets.AssetCategory.IsSupported(targetType.Name))
         {
             error = $"AssetReference '{reference.Name}' targets {targetType.FullName}, "
                 + "which is not a supported asset category. "

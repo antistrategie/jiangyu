@@ -8,7 +8,6 @@ Texture additions referenced by `SpeakerTemplate.StandLookLeftImage`,
 `StandLookRightImage`, or `StandLookRightInactiveImage` use the standing
 portrait policy. Selection follows KDL field usage through
 `PortraitTexturePolicy`, including fully qualified template type names.
-Replacement textures are excluded.
 
 The Unity build retains the texture's encoded pixels and sets its
 serialised `m_IsReadable` flag to false. The player can sample the texture
@@ -52,9 +51,9 @@ Unity documents the CPU copy and GPU operations in
 
 The loader automatically defers direct, top-level `set` operations
 assigning bundled additions to the three speaker fields above. It validates the
-writable field and indexed asset before queuing the assignment. Texture
-replacements and template clone sources remain eager. A clone source
-must hold its assigned fields before a child copies them.
+writable field and indexed asset before queuing the assignment. Template
+clone sources remain eager, because a clone source must hold its assigned
+fields before a child copies them.
 
 The pending assignment is keyed by the speaker's native pointer and
 field. A later deferred assignment replaces it, and a successful eager

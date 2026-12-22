@@ -30,8 +30,7 @@ public sealed class UnityProjectScaffolderTests : IDisposable
         var unityDir = Path.Combine(_tempRoot, "unity");
         Assert.True(Directory.Exists(unityDir));
         Assert.True(File.Exists(Path.Combine(unityDir, "Assets", "Jiangyu", "Editor", "BuildBundles.cs")));
-        Assert.True(File.Exists(Path.Combine(unityDir, "Assets", "Jiangyu", "Editor", "BuildModelBundles.cs")));
-        Assert.True(File.Exists(Path.Combine(unityDir, "Assets", "Jiangyu", "Editor", "BuildMeshReplacementBundle.cs")));
+        Assert.True(File.Exists(Path.Combine(unityDir, "Assets", "Jiangyu", "Editor", "BuildAssets.cs")));
         Assert.True(File.Exists(Path.Combine(unityDir, "Assets", "Jiangyu", "Editor", "ImportedPrefabPostProcessor.cs")));
         Assert.True(File.Exists(Path.Combine(unityDir, "Assets", "Jiangyu", "Editor", "BakeHumanoid.cs")));
         Assert.True(File.Exists(Path.Combine(unityDir, "Assets", "Jiangyu", "Editor", "BakeWeapon.cs")));
@@ -245,32 +244,30 @@ public sealed class UnityProjectScaffolderTests : IDisposable
         Assert.Contains("Foot_R", content);
     }
 
-    [Fact]
-    public void BuildModelBundles_TemplateContractsAreStable()
+    [Theory]
+    [InlineData("BuildMeshReplacementBundle.cs")]
+    [InlineData("BuildModelBundles.cs")]
+    public void RetiredEditorScripts_AreDriftThatARefreshDeletesWithTheirMeta(string script)
     {
-        // BuildModelBundles ships into modder unity/ projects and is invoked
-        // by CompilationService via batchmode. Lock the entry-point name and
-        // the soldier-rig guard so a future edit can't silently remove the
-        // guard, which would cause non-soldier props to be 100x-scaled.
         var scaffolder = new UnityProjectScaffolder(new NullLog());
         scaffolder.Init(_tempRoot);
+        var path = Path.Combine(_tempRoot, "unity", "Assets", "Jiangyu", "Editor", script);
+        File.WriteAllText(path, "class Retired { }");
+        File.WriteAllText($"{path}.meta", "guid: retired");
 
-        var content = File.ReadAllText(
-            Path.Combine(_tempRoot, "unity", "Assets", "Jiangyu", "Editor", "BuildModelBundles.cs"));
+        Assert.Contains(scaffolder.FindDriftedManagedFiles(_tempRoot), drifted => drifted.Contains(script));
+        Assert.Equal(1, scaffolder.RefreshDriftedEditorScripts(_tempRoot));
 
-        Assert.Contains("namespace Jiangyu.Mod", content);
-        Assert.Contains("class BuildModelBundles", content);
-        Assert.Contains("public static void BuildAll()", content);
+        Assert.False(File.Exists(path));
+        Assert.False(File.Exists($"{path}.meta"));
+        Assert.Empty(scaffolder.FindDriftedManagedFiles(_tempRoot));
 
-        // Batchmode CLI flag consumed by CompilationService.InvokeUnityBuildForModels.
-        Assert.Contains("\"-bundleName\"", content);
-
-        // Soldier-rig guard: NormalizeCharacterPrefab must early-return when
-        // Root/Hips is absent, so prop models pass through untouched. The
-        // guard's existence is asserted by both the Find("Root/Hips") lookup
-        // and the early-return shape.
-        Assert.Contains("Root/Hips", content);
-        Assert.Matches(@"hips\s*==\s*null[\s\S]{0,80}return", content);
+        // The whole-project sync removes them too, and says so.
+        File.WriteAllText(path, "class Retired { }");
+        var log = new RecordingLog();
+        new UnityProjectScaffolder(log).Init(_tempRoot);
+        Assert.False(File.Exists(path));
+        Assert.Contains(log.Infos, line => line.StartsWith("Removed ", StringComparison.Ordinal) && line.Contains(script));
     }
 
     [Fact]
@@ -378,6 +375,14 @@ public sealed class UnityProjectScaffolderTests : IDisposable
         Assert.Contains("Library/", gitignore);
         Assert.Contains("Temp/", gitignore);
         Assert.Contains("Logs/", gitignore);
+    }
+
+    private sealed class RecordingLog : ILogSink
+    {
+        public List<string> Infos { get; } = [];
+        public void Info(string message) => Infos.Add(message);
+        public void Warning(string message) { }
+        public void Error(string message) { }
     }
 
     private sealed class NullLog : ILogSink

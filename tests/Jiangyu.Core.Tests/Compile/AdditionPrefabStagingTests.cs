@@ -262,11 +262,11 @@ public sealed class AdditionPrefabStagingTests : IDisposable
     }
 
     [Fact]
-    public void ClearStaleBuildOutput_LeavesReplacementBundlesAndManifestsAlone()
+    public void ClearStaleBuildOutput_LeavesAssetBundlesAndManifestsAlone()
     {
-        // The replacement bundles (extensionless, per-group) and their Unity manifests
+        // The asset bundles (extensionless, per-group) and their Unity manifests
         // share unity_build/ with the prefab bundles and are the incremental state that
-        // lets an unchanged replacement bundle skip rebuilding. The prefab clear must
+        // lets an unchanged asset bundle skip rebuilding. The prefab clear must
         // only ever touch prefab-shaped files, whatever the compile is doing.
         var buildDir = Path.Combine(_tempRoot, ".jiangyu", "unity_build");
         Directory.CreateDirectory(buildDir);

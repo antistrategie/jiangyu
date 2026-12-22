@@ -183,7 +183,7 @@ function InfoPanel({
 
       <Section title="Assets · 资产">
         <div className={styles.statGrid}>
-          <Stat label="Models" value={summary?.models ?? null} />
+          <Stat label="Prefabs" value={summary?.prefabs ?? null} />
           <Stat label="Textures" value={summary?.textures ?? null} />
           <Stat label="Sprites" value={summary?.sprites ?? null} />
           <Stat label="Audio" value={summary?.audio ?? null} />

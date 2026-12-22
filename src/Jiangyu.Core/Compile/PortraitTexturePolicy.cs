@@ -1,5 +1,4 @@
-using Jiangyu.Core.Glb;
-using Jiangyu.Shared.Replacements;
+using Jiangyu.Shared.Assets;
 using Jiangyu.Shared.Templates;
 
 namespace Jiangyu.Core.Compile;
@@ -7,7 +6,7 @@ namespace Jiangyu.Core.Compile;
 internal static class PortraitTexturePolicy
 {
     public static void Apply(
-        IEnumerable<GlbMeshBundleCompiler.CompiledTexture> textures,
+        IEnumerable<AddedAsset> textures,
         IEnumerable<CompiledTemplatePatch>? patches)
     {
         // JIANGYU-CONTRACT: these SpeakerTemplate fields hold the standing portraits
@@ -23,8 +22,7 @@ internal static class PortraitTexturePolicy
             .Select(op => AssetCategory.ToBundleAssetName(op.Value!.Asset!.Name))
             .ToHashSet(StringComparer.Ordinal);
 
-        // Replacements copy pixels into an existing game texture and retain its sampling.
         foreach (var texture in textures)
-            texture.IsStandingPortrait = texture.IsAddition && portraitNames.Contains(texture.Name);
+            texture.IsStandingPortrait = portraitNames.Contains(texture.Name);
     }
 }

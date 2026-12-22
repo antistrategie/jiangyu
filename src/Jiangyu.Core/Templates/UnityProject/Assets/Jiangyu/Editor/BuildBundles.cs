@@ -17,7 +17,7 @@ namespace Jiangyu.Mod
     /// So <c>Assets/Prefabs/dir/test_cube.prefab</c> becomes
     /// <c>dir__test_cube.bundle</c>, and a KDL reference to
     /// <c>asset="dir/test_cube"</c> resolves at runtime against
-    /// <c>BundleReplacementCatalog.AdditionPrefabs</c>.
+    /// <c>ModBundleCatalog.Assets</c>.
     ///
     /// Output goes to <c>&lt;modRoot&gt;/.jiangyu/unity_build/</c> (sibling of
     /// <c>unity/</c>) where the Jiangyu compile pipeline picks them up.
@@ -119,7 +119,7 @@ namespace Jiangyu.Mod
             // staging to re-ship, and its stale .manifest must not confuse the incremental
             // build. Everything still assigned keeps its file and manifest: that is the
             // incremental state that lets an unchanged prefab's bundle skip rebuilding.
-            // Extensionless replacement bundle files are not touched.
+            // The extensionless files BuildAssets writes are not touched.
             PruneStaleBundles(outputDir, bundleNames);
 
             // Let Unity's own per-bundle hashing decide what to rebuild. A mod with many

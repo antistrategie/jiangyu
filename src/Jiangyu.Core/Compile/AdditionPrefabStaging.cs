@@ -28,7 +28,7 @@ namespace Jiangyu.Core.Compile;
 /// game and Jiangyu versions, so an unchanged bundle costs one hash and one
 /// file copy on later compiles instead of a full restoration scan.</para>
 /// </summary>
-internal static class AdditionPrefabStaging
+public static class AdditionPrefabStaging
 {
     public static void Stage(
         IReadOnlyList<string> sourceDirs,
@@ -201,9 +201,9 @@ internal static class AdditionPrefabStaging
     /// prefab, UXML or icon must not have the previous compile's bundles sitting here for
     /// <see cref="Stage"/> to re-ship. Only addition-shaped files (<c>*.bundle</c>
     /// and their Unity <c>*.bundle.manifest</c> siblings) are deleted: the
-    /// extensionless replacement bundles and their manifests share this dir and
-    /// are the incremental state that lets an unchanged replacement bundle skip
-    /// rebuilding, whatever the addition situation. When bundle work exists nothing
+    /// extensionless texture, sprite and audio bundles and their manifests share
+    /// this dir and are the incremental state that lets an unchanged one skip
+    /// rebuilding, whatever the prefab situation. When bundle work exists nothing
     /// is cleared at all (<c>BuildBundles</c> prunes individually stale bundles
     /// itself and the surviving files carry Unity's incremental state).
     /// </summary>

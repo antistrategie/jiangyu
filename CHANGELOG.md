@@ -2,11 +2,12 @@
 
 Changes relevant to modders building with Jiangyu, and to players running Jiangyu mods where they can see the difference. Entries are scoped Loader, Compiler, Studio, CLI, MCP or SDK.
 
-## 1.15.0
+## 1.5.0
 
 - (Loader) Faster boot: template edits load behind the game's loading bar instead of before the splash screen
 - (Loader) Fixed an error on spawning a vehicle with no weapon slots while another mod patches the game's twin-fire check
 - (SDK) `OnTemplatesApplied` usually runs after the splash screen, so change the splash from `OnSceneLoaded`
+- (Compiler, Loader) Removed asset replacements: a project with files under `assets/replacements/` no longer compiles, and the loader ignores the ones in older mods
 
 ## 1.4.16
 

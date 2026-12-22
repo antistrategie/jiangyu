@@ -109,10 +109,6 @@ csharp_style_prefer_primary_constructors = false:silent
 # Unused parameters: use _ prefix to suppress; keep default as suggestion
 dotnet_code_quality_unused_parameters = non_public:suggestion
 
-# Harmony patch methods have parameters injected by name — cannot rename or remove
-[src/Jiangyu.Loader/Replacements/*Patch.cs]
-dotnet_diagnostic.IDE0060.severity = silent
-
 # TemplatePatchApplier: mutation binders keep unused params for signature symmetry
 [src/Jiangyu.Loader/Templates/TemplatePatchApplier.cs]
 dotnet_diagnostic.IDE0060.severity = silent

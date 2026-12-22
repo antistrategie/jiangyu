@@ -1,6 +1,6 @@
 using Jiangyu.Core.Models;
 using Jiangyu.Core.Templates;
-using Jiangyu.Shared.Replacements;
+using Jiangyu.Shared.Assets;
 using Xunit;
 
 namespace Jiangyu.Core.Tests.Templates;

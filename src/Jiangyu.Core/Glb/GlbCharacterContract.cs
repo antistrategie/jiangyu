@@ -163,7 +163,7 @@ public static class GlbCharacterContract
             var path = BuildNodePath(node);
             // JIANGYU-CONTRACT: current MENACE character authoring path assumes a canonical
             // skeleton root named "Root" with a direct "Hips" child. This is acceptable for
-            // the proven character replacement workflow, but it is not a general skeleton rule
+            // the proven character export workflow, but it is not a general skeleton rule
             // for all future prefab/model work and should be re-validated when broadening scope.
             if (!path.EndsWith("/Root", StringComparison.Ordinal))
                 continue;

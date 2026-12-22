@@ -1,13 +1,13 @@
 using Jiangyu.Core.Abstractions;
 using Jiangyu.Core.Compile;
 using Jiangyu.Core.Templates;
-using Jiangyu.Shared.Replacements;
+using Jiangyu.Shared.Assets;
 
 namespace Jiangyu.Core.Tests.Compile;
 
 /// <summary>
 /// The asset section of a compile keeps two independently fingerprinted Unity halves
-/// (the raw-GLB replacement bundle and the addition prefab bundles). These tests pin
+/// (the asset bundles and the prefab bundles). These tests pin
 /// the plan chosen for each staleness combination and the independence of the three
 /// fingerprints that feed it.
 /// </summary>
@@ -43,7 +43,7 @@ public sealed class IncrementalUnityPassTests : IDisposable
     private (string Project, string Prefabs, string Assets) Fingerprints(string bundleName = "mymod")
     {
         var project = CompilationService.UnityProjectFingerprint(UnityDir, "1.0");
-        var textures = ReplacementDiscovery.DiscoverAdditionTextureEntries(AdditionPaths.Roots(_projectDir)).ToList();
+        var textures = AdditionDiscovery.Discover(AdditionPaths.Roots(_projectDir), AssetCategory.Textures);
         var templatesDir = Path.Combine(_projectDir, "templates");
         if (Directory.Exists(templatesDir))
         {
@@ -59,15 +59,15 @@ public sealed class IncrementalUnityPassTests : IDisposable
 
     [Theory]
     [InlineData(false, true, false, nameof(CompilationService.UnityAssetPassPlan.ReuseCachedBundles))]
-    [InlineData(false, false, false, nameof(CompilationService.UnityAssetPassPlan.RunRawGlb))]
+    [InlineData(false, false, false, nameof(CompilationService.UnityAssetPassPlan.RunAssets))]
     [InlineData(true, true, true, nameof(CompilationService.UnityAssetPassPlan.ReuseCachedBundles))]
     [InlineData(true, true, false, nameof(CompilationService.UnityAssetPassPlan.RebuildPrefabsOnly))]
-    [InlineData(true, false, true, nameof(CompilationService.UnityAssetPassPlan.RunRawGlb))]
-    [InlineData(true, false, false, nameof(CompilationService.UnityAssetPassPlan.RunRawGlbWithPrefabs))]
+    [InlineData(true, false, true, nameof(CompilationService.UnityAssetPassPlan.RunAssets))]
+    [InlineData(true, false, false, nameof(CompilationService.UnityAssetPassPlan.RunAssetsWithPrefabs))]
     public void PlanCoversEveryStalenessCombination(
-        bool combinedUnityPass, bool reuseRawGlb, bool reuseCombinedPrefabs, string expected)
+        bool combinedUnityPass, bool reuseAssets, bool reuseCombinedPrefabs, string expected)
     {
-        var plan = CompilationService.PlanUnityAssetPass(combinedUnityPass, reuseRawGlb, reuseCombinedPrefabs);
+        var plan = CompilationService.PlanUnityAssetPass(combinedUnityPass, reuseAssets, reuseCombinedPrefabs);
         Assert.Equal(expected, plan.ToString());
     }
 
@@ -157,7 +157,7 @@ public sealed class IncrementalUnityPassTests : IDisposable
     {
         var before = Fingerprints();
 
-        Write("unity/Assets/Jiangyu/Staging/MeshReplacement/Audio/staged.wav", "staged copy");
+        Write("unity/Assets/Jiangyu/Staging/Additions/Audio/staged.wav", "staged copy");
         Write("unity/Assets/Library/ArtifactDB", "unity cache");
         Write("unity/Assets/Temp/scratch", "scratch");
         var after = Fingerprints();
@@ -184,7 +184,7 @@ public sealed class IncrementalUnityPassTests : IDisposable
     [Fact]
     public void ModRenameInvalidatesTheAssetHalf()
     {
-        // The bundle name prefixes every planned replacement bundle file, so a rename
+        // The bundle name prefixes every planned asset bundle file, so a rename
         // must rebuild rather than reuse bundles recorded under the old name.
         var before = Fingerprints(bundleName: "alpha");
         var after = Fingerprints(bundleName: "beta");

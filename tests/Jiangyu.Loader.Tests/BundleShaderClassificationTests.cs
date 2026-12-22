@@ -15,7 +15,7 @@ public class BundleShaderClassificationTests
     // Expected action passed by name: the enum is internal to the loader, so it
     // cannot appear in a public xUnit test signature.
     private static string Classify(string shaderName, bool resolvedAtRuntime)
-        => BundleReplacementCatalog.ClassifyShader(shaderName, resolvedAtRuntime).ToString();
+        => ModBundleCatalog.ClassifyShader(shaderName, resolvedAtRuntime).ToString();
 
     // Every shader name an AssetRipper extraction of MENACE actually produces.
     [Theory]

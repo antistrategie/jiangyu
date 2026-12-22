@@ -1,6 +1,6 @@
 # Manifest (`jiangyu.json`)
 
-Every mod has a `jiangyu.json` at its root. It carries the mod's identity (name, version, author) and its dependency lists. Replacements aren't listed in the manifest. They're discovered by convention from `assets/replacements/`. Template patches aren't authored in the manifest either, but live in `templates/*.kdl`.
+Every mod has a `jiangyu.json` at its root. It carries the mod's identity (name, version, author) and its dependency lists. Assets and template patches aren't listed in the manifest. The compiler finds them in `assets/` and `templates/*.kdl`.
 
 ## Default scaffold
 
@@ -109,13 +109,9 @@ The compiler writes additional fields into `compiled/jiangyu.json`. **Don't auth
 
 | Field               | Source                                                                       |
 | ------------------- | ---------------------------------------------------------------------------- |
-| `meshes`            | mesh compilation, one entry per replaced skinned-renderer path               |
-| `textureReplacements` | names of texture replacements and sprite replacements with their own backing texture. An empty list lets the loader skip texture replacement scans |
 | `additionPrefabs`   | logical names of prefab addition bundles staged into the compiled output (see [Prefabs](/assets/additions/prefabs)) |
 | `compiledForUnity`  | the game's Unity version stamped at compile time, so the loader can compare it to the running game and warn on a build mismatch |
 | `compiledForJiangyu`| the Jiangyu toolchain version that built the mod; the loader warns when it's newer than the installed loader |
-
-Texture replacement scans use the assets authored under `assets/replacements/textures/` and `assets/replacements/sprites/`, including composited sprite atlases. Textures embedded in model bundles stay with their models and do not replace game textures globally. Manifests without `textureReplacements` retain legacy matching by asset name.
 
 The compiled template program (the patch and clone directives emitted from `templates/*.kdl`) is **not** in the manifest. It ships beside it as `compiled/templates.json`, so `jiangyu.json` stays a small identity record the loader scans cheaply. A mod with no patches or clones ships no `templates.json`.
 
@@ -140,6 +136,6 @@ Mods with a valid manifest but no `.bundle` files are treated as **present for d
 
 Mods load in lexical order of their folder paths under `Mods/`, with one adjustment: a mod's dependencies, required and optional, load before it. Walking folder order, when the loader reaches a mod whose dependencies have not loaded yet, it loads them first, each preceded by its own dependencies, and then the mod. A dependency pulled ahead this way loads before every mod between its folder and its dependent's, except the mods pulled ahead with it, which are placed by the same rule. Mods that are not pulled ahead keep their order relative to each other. Name your folders to control the order between unrelated mods (`010-Base`, `020-Addon`) and declare dependencies to guarantee the order between related ones.
 
-When two mods replace the same asset or patch the same template field, **the later-loaded mod wins**, with a warning logged. Code mods initialise in the same order, so a mod's systems run `OnInit` after the systems of every mod it depends on.
+When two mods patch the same template field, **the later-loaded mod wins**, with a warning logged. Code mods initialise in the same order, so a mod's systems run `OnInit` after the systems of every mod it depends on.
 
 A cycle that closes only through optional dependencies is broken by ignoring optional entries on it, preferring entries whose dependency sits later in folder order so the folder order stands. For a small tangle, up to sixteen optional entries on cycles with four or fewer to ignore, the loader finds the fewest entries that leave no cycle. For a larger one it ignores every entry on a cycle and then honours each one it can, so no ignored entry could have been honoured on its own. Every other entry that resolves is honoured. Each ignored entry is logged as a load-order warning naming the mod and the entry.

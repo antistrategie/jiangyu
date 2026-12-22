@@ -63,7 +63,7 @@ public class RpcAssetsProjectAdditionsTests : IDisposable
     {
         // Mod projects are author-owned; the additions tree only exists if
         // the modder has placed files. The picker still runs in projects
-        // that ship only replacements or only template patches.
+        // that ship only template patches.
         var response = Invoke("Sprite");
         Assert.Empty(ReadAdditions(response));
     }

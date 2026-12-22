@@ -1,10 +1,8 @@
 using System.Diagnostics;
-using System.Text.Json;
 using Jiangyu.Core.Abstractions;
 using Jiangyu.Core.Assets;
 using Jiangyu.Core.Code;
 using Jiangyu.Core.Config;
-using Jiangyu.Core.Glb;
 using Jiangyu.Core.Il2Cpp;
 using Jiangyu.Core.IO;
 using Jiangyu.Core.Localisation;
@@ -13,23 +11,10 @@ using Jiangyu.Core.Templates;
 using Jiangyu.Core.Unity;
 using Jiangyu.Shared.Bundles;
 using Jiangyu.Shared.Localisation;
-using Jiangyu.Shared.Replacements;
+using Jiangyu.Shared.Assets;
 using Jiangyu.Shared.Templates;
-using SharpGLTF.Schema2;
 
 namespace Jiangyu.Core.Compile;
-
-/// <summary>
-/// Parsed reference to an asset file, e.g. "assets/replacements/file.gltf#meshname".
-/// </summary>
-public readonly record struct ParsedAssetReference(string FilePath, string MeshName, bool HasExplicitMeshName);
-internal readonly record struct ReplacementModelTarget(string Alias, string Name, long PathId, string Collection, string? CanonicalPath);
-internal readonly record struct ReplacementTextureTarget(string Alias, string Name, long PathId, string Collection, string? CanonicalPath);
-internal readonly record struct ReplacementSpriteTarget(string Alias, string Name, long PathId, string Collection, string? CanonicalPath);
-internal readonly record struct ReplacementAudioTarget(string Alias, string Name, long PathId, string Collection, string? CanonicalPath);
-internal readonly record struct ResolvedReplacementMeshName(string TargetMeshName, string SourceMeshName);
-internal readonly record struct ResolvedReplacementRendererTarget(string TargetRendererPath, string TargetMeshName, string SourceSelector, float TargetMeshMaxHalfExtent);
-internal readonly record struct ReplacementMeshPathCandidate(string PathSelector, string MatchPath);
 
 /// <summary>
 /// Input to <see cref="CompilationService.CompileAsync"/>.
@@ -60,15 +45,11 @@ public sealed class CompilationResult
 }
 
 /// <summary>
-/// Orchestrates compilation of a mod project into an asset bundle.
-/// Decides between the GLB mesh pipeline and the FBX/Unity pipeline,
-/// invokes the appropriate compiler, and copies outputs.
+/// Orchestrates compilation of a mod project: templates, code, translations, and the
+/// Unity passes that build its prefabs and added assets into bundles.
 /// </summary>
 public sealed class CompilationService(ILogSink log, IProgressSink progress)
 {
-    private const string AssetIndexFileName = "asset-index.json";
-    private const string BindPoseReferenceManifestFileName = "reference-manifest.json";
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private readonly ILogSink _log = log;
     private readonly IProgressSink _progress = progress;
 
@@ -79,6 +60,9 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
         var projectDir = input.ProjectDirectory;
         var totalSw = Stopwatch.StartNew();
         var phaseSw = Stopwatch.StartNew();
+
+        if (AdditionDiscovery.ReplacementsError(projectDir) is { } replacementsError)
+            return Fail(replacementsError);
 
         // Resolve game data first — needed to detect the Unity version for editor discovery
         var (gameDataPath, gameDataError) = GlobalConfig.ResolveGameDataPath(config);
@@ -97,12 +81,11 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
 
         var assetPipeline = new AssetPipelineService(gameDataPath, config.GetCachePath(), _progress, _log);
 
-        var replacementRoot = Path.Combine(projectDir, "assets", "replacements");
         var additionRoots = AdditionPaths.Roots(projectDir);
         var prefabAdditionDirs = AdditionPaths.CategoryDirs(projectDir, AssetCategory.Prefabs);
 
-        if (ReplacementDiscovery.DeprecationWarning(ReplacementDiscovery.CategoriesInUse(replacementRoot)) is { } deprecation)
-            _log.Warning(deprecation);
+        if (AdditionDiscovery.ModelFilesWarning(projectDir) is { } modelFiles)
+            _log.Warning(modelFiles);
 
         // Auto-import host-game prefabs declared in manifest.imports,
         // and auto-build the asset index when stale. Both steps need
@@ -172,62 +155,22 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
 
         _log.Info($"  [timing] Setup/validation: {phaseSw.Elapsed.TotalSeconds:F1}s");
         phaseSw.Restart();
-        var replacementEntries = DiscoverReplacementMeshEntries(projectDir, replacementRoot, config.GetCachePath(), gameDataPath, assetPipeline);
-        var replacementTextures = ReplacementDiscovery.DiscoverReplacementTextureEntries(replacementRoot, config.GetCachePath(), _log);
-        var spriteDiscovery = ReplacementDiscovery.DiscoverReplacementSpriteEntries(replacementRoot, config.GetCachePath(), _log);
-        var replacementSprites = spriteDiscovery.UniqueSprites;
-        var replacementAudio = ReplacementDiscovery.DiscoverReplacementAudioEntries(replacementRoot, config.GetCachePath(), _log);
-        var textureReplacementNames = replacementTextures.Select(texture => texture.Name)
-            .Concat(replacementSprites.Select(sprite => sprite.Name))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // Asset additions: files under assets/<category>/ or
-        // assets/additions/<category>/ are bundled with their relative path (extension stripped) as the
-        // Unity Object name, so a template's asset="item/fancy-pen-icon"
-        // resolves to the bundle entry of the same name.
-        var additionTextures = ReplacementDiscovery.DiscoverAdditionTextureEntries(additionRoots).ToList();
-        var additionSprites = ReplacementDiscovery.DiscoverAdditionSpriteEntries(additionRoots).ToList();
-        var additionAudio = ReplacementDiscovery.DiscoverAdditionAudioEntries(additionRoots).ToList();
-        replacementTextures.AddRange(additionTextures);
-        replacementSprites.AddRange(additionSprites);
-        replacementAudio.AddRange(additionAudio);
-
-        // Atlas compositing: for atlas-backed sprite replacements, composite the modder's
-        // images into a copy of the original atlas and emit as Texture2D replacements.
-        if (spriteDiscovery.AtlasGroups.Count > 0)
-        {
-            var atlasTextures = AtlasCompositor.Composite(
-                spriteDiscovery.AtlasGroups,
-                replacementTextures,
-                (name, collection, pathId) => LoadAtlasBitmap(assetPipeline, name, collection, pathId, _log),
-                _log);
-            replacementTextures.AddRange(atlasTextures);
-            textureReplacementNames.UnionWith(atlasTextures.Select(texture => texture.Name));
-        }
-
-        var totalSpriteCount = replacementSprites.Count + spriteDiscovery.AtlasGroups.Sum(g => g.Replacements.Count);
-
+        // Files under assets/<category>/ or assets/additions/<category>/ are bundled with
+        // their relative path (extension stripped) as the Unity Object name, so a template's
+        // asset="item/fancy-pen-icon" resolves to the bundle entry of the same name.
+        var textures = AdditionDiscovery.Discover(additionRoots, AssetCategory.Textures);
+        var sprites = AdditionDiscovery.Discover(additionRoots, AssetCategory.Sprites);
+        var audio = AdditionDiscovery.Discover(additionRoots, AssetCategory.Audio);
+        var assetCount = textures.Count + sprites.Count + audio.Count;
         _log.Info($"  [timing] Discovery: {phaseSw.Elapsed.TotalSeconds:F1}s");
-        var replacementModelFiles = replacementEntries
-            .Select(entry => entry.SourceFilePath)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var additionModelFiles = AdditionPaths.ScanDirs(projectDir)
-            .SelectMany(dir => CollectAssetFiles(dir, "*.gltf", "*.glb", "*.fbx", "*.obj"))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var modelFiles = replacementModelFiles
-            .Concat(additionModelFiles)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var replacementAssetCount = replacementEntries.Count + replacementTextures.Count + totalSpriteCount + replacementAudio.Count;
-        var totalCompileInputCount = modelFiles.Count + replacementTextures.Count + replacementSprites.Count + replacementAudio.Count;
 
         // Discover KDL template authoring files
         var templatesDir = Path.Combine(projectDir, "templates");
         var hasKdlTemplates = Directory.Exists(templatesDir)
             && Directory.EnumerateFiles(templatesDir, "*.kdl", SearchOption.AllDirectories).Any();
 
-        if (!HasCompileInputs(projectDir, totalCompileInputCount))
+        if (!HasCompileInputs(projectDir, assetCount))
         {
             // A previous compile's output would otherwise outlive the inputs that made it, and
             // deploy or package would ship it.
@@ -237,27 +180,19 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
         }
 
         _log.Info($"Compiling {manifest.Name}...");
-        _log.Info(
-            $"  {additionTextures.Count} texture(s), {additionSprites.Count} sprite(s), {additionAudio.Count} audio clip(s) and {additionModelFiles.Count} model file(s) added");
-        var replacedTextureCount = replacementTextures.Count - additionTextures.Count;
-        var replacedSpriteCount = totalSpriteCount - additionSprites.Count;
-        var replacedAudioCount = replacementAudio.Count - additionAudio.Count;
-        if (replacedTextureCount + replacedSpriteCount + replacedAudioCount + replacementEntries.Count > 0)
-            _log.Info(
-                $"  {replacedTextureCount} texture, {replacedSpriteCount} sprite, {replacedAudioCount} audio and {replacementEntries.Count} mesh replacement(s) from the deprecated assets/replacements/");
+        _log.Info($"  {textures.Count} texture(s), {sprites.Count} sprite(s) and {audio.Count} audio clip(s) added");
 
         var bundleName = manifest.Name.ToLowerInvariant().Replace(" ", "_");
 
         var additionsCatalog = new FileSystemAssetAdditionsCatalog(
             additionRoots,
             unityPrefabsDir: Path.Combine(projectDir, "unity", "Assets", "Prefabs"));
-        var nameConflicts = ReplacementNameValidation.FindConflicts(
-            replacementAudio,
-            replacementSprites,
-            replacementTextures,
-            replacementEntries.Select(entry => entry.BundleMeshName),
+        var nameConflicts = AssetNameValidation.FindConflicts(
+            audio,
+            sprites,
+            textures,
             bundleName,
-            additionsCatalog.Names(Jiangyu.Shared.Replacements.AssetCategory.Prefabs));
+            additionsCatalog.Names(AssetCategory.Prefabs));
         if (nameConflicts.Count > 0)
         {
             foreach (var conflict in nameConflicts)
@@ -273,7 +208,6 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
         var bundlesDir = Path.Combine(outputDir, Jiangyu.Shared.Bundles.CompiledLayout.BundlesDirName);
         var userUnityDir = Path.Combine(projectDir, "unity");
         var unityBuildDir = Path.Combine(projectDir, ".jiangyu", "unity_build");
-        var builtBundle = Path.Combine(unityBuildDir, bundleName);
 
         // Incremental build state: per-phase input fingerprints from the last successful
         // compile. --clean starts empty (rebuilds everything) and overwrites the file.
@@ -301,7 +235,7 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
                 Directory.Delete(unityBuildDir, recursive: true);
         }
 
-        var useRawGlbPipeline = replacementAssetCount > 0;
+        var hasAssets = assetCount > 0;
 
         // Emit templatePatches + templateClones from KDL: sugar rewrite, path/value
         // validation, clone field checks. Runs before the Unity build so
@@ -490,7 +424,6 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
         var compiledManifest = ModManifest.FromJson(manifest.ToJson());
         compiledManifest.CompiledForUnity = gameVersion?.ToString();
         compiledManifest.CompiledForJiangyu = JiangyuVersion.Current;
-        compiledManifest.TextureReplacements = [.. textureReplacementNames.OrderBy(name => name, StringComparer.Ordinal)];
         // `imports` is a compile-time build input (which host rips to pull before the
         // bake), not runtime metadata. The loader never reads it, so keep it out of the
         // shipped manifest rather than leaking host-asset names into every distribution.
@@ -514,28 +447,25 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
         await EmitLocalisationAsync(projectDir, outputDir, manifest.Name, compiledTemplates);
         _log.Info($"  [timing] Localisation: {phaseSw.Elapsed.TotalSeconds:F1}s");
 
-        PortraitTexturePolicy.Apply(replacementTextures, templatePatchResult.Patches);
+        PortraitTexturePolicy.Apply(textures, templatePatchResult.Patches);
 
-        // Detect the combined-Unity-pass case: a mod with both addition
-        // prefabs AND mesh-replacement work pays two cold starts today. When
-        // both have work we fold the prefab pass into the first Unity call
-        // of GlbMeshBundleCompiler.BuildAsync below (one launch instead of
-        // two); Stage runs after that returns. Otherwise the standalone
-        // BuildUnityAdditionPrefabs runs here as before.
+        // A mod with both prefabs and added assets would pay two Unity cold starts. When both
+        // have work the prefab pass is folded into the asset pass below (one launch instead of
+        // two), and Stage runs after that returns. Otherwise the standalone
+        // BuildUnityAdditionPrefabs runs here.
         var hasPrefabWork = AdditionPrefabStaging.ShouldInvokeUnityForBundles(projectDir);
-        var combinedUnityPass = hasPrefabWork && useRawGlbPipeline;
+        var combinedUnityPass = hasPrefabWork && hasAssets;
 
         const string PrefabPhase = "prefabs";
         const string AssetsPhase = "assets";
         // The two Unity outputs read DISJOINT mod inputs: the prefab bundles come from
         // unity/Assets (prefabs, UXML, and the authored/imported assets they depend on),
-        // the replacement bundle from assets/ plus the staged mesh data. Only the
-        // surrounding Unity project (editor scripts, ProjectSettings, package versions) is
-        // shared. Fingerprinting them separately is what lets a prefab edit skip the
-        // replacement bundle and an audio or sprite edit skip the prefab bundles, instead
-        // of either one invalidating both.
+        // the asset bundles from assets/. Only the surrounding Unity project (editor scripts,
+        // ProjectSettings, package versions) is shared. Fingerprinting them separately is
+        // what lets a prefab edit skip the asset bundles and an audio or sprite edit skip the
+        // prefab bundles, instead of either one invalidating both.
         phaseSw.Restart();
-        var unityProjectFingerprint = (useRawGlbPipeline || hasPrefabWork)
+        var unityProjectFingerprint = (hasAssets || hasPrefabWork)
             ? UnityProjectFingerprint(userUnityDir, gameVersion?.ToString())
             : string.Empty;
         // Only computed when a pass that reads it will run, since hashing the tree (which
@@ -543,60 +473,29 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
         var prefabInputsFingerprint = hasPrefabWork
             ? PrefabInputsFingerprint(userUnityDir, unityProjectFingerprint)
             : string.Empty;
-        // Reuse the raw-GLB Unity pass (the texture/sprite/audio/mesh bundle) when its own
-        // inputs are unchanged and the cached output survives. This is the most expensive
-        // single part of a compile, so skipping it is the main incremental win. The mesh
-        // metadata it produces is cached alongside the fingerprint and restored on reuse.
-        // --clean starts from an empty build state.
-        var assetsFingerprint = useRawGlbPipeline
-            ? AssetInputsFingerprint(projectDir, unityProjectFingerprint, bundleName, replacementTextures)
+        // Reuse the asset pass when its own inputs are unchanged and the cached output
+        // survives. This is the most expensive single part of a compile, so skipping it is
+        // the main incremental win. --clean starts from an empty build state.
+        var assetsFingerprint = hasAssets
+            ? AssetInputsFingerprint(projectDir, unityProjectFingerprint, bundleName, textures)
             : string.Empty;
         _log.Info($"  [timing] Input fingerprints: {phaseSw.Elapsed.TotalSeconds:F1}s");
         // Each half's output is a SET of bundle files recorded with its phase. Reuse
         // requires every recorded file to still be present: an any-file-exists test would
         // silently ship a mod minus whichever bundle went missing.
-        var recordedAssets = buildState.GetData<AssetsPhaseState>(AssetsPhase);
-        var recordedBundlePaths = (recordedAssets?.BundleFiles ?? [])
-            .Select(name => Path.Combine(unityBuildDir, name))
-            .ToList();
-        var reuseRawGlb = useRawGlbPipeline
+        var assetBundles = buildState.GetData<List<string>>(AssetsPhase) ?? [];
+        var reuseAssets = hasAssets
             && buildState.Matches(AssetsPhase, assetsFingerprint)
-            && recordedBundlePaths.Count > 0
-            && recordedBundlePaths.All(File.Exists);
+            && assetBundles.Count > 0
+            && assetBundles.All(name => File.Exists(Path.Combine(unityBuildDir, name)));
         var recordedPrefabBundles = buildState.GetData<List<string>>(PrefabPhase) ?? [];
-        var prefabBundlesAllPresent = recordedPrefabBundles.Count > 0
-            && recordedPrefabBundles.All(name => File.Exists(Path.Combine(unityBuildDir, name)));
-        // In the combined case the prefab bundles ship from the same Unity launch, so they
-        // get their own reuse test against their own fingerprint. Either half being stale
-        // launches Unity; each half is then told whether to do its work.
-        var reuseCombinedPrefabs = combinedUnityPass
+        var reusePrefabs = hasPrefabWork
             && buildState.Matches(PrefabPhase, prefabInputsFingerprint)
-            && prefabBundlesAllPresent;
-        var assetPassPlan = PlanUnityAssetPass(combinedUnityPass, reuseRawGlb, reuseCombinedPrefabs);
-        if (!combinedUnityPass)
+            && recordedPrefabBundles.Count > 0
+            && recordedPrefabBundles.All(name => File.Exists(Path.Combine(unityBuildDir, name)));
+
+        void StagePrefabs()
         {
-            // Skip the prefab batchmode (a Unity cold start) when its inputs are unchanged
-            // since the last successful compile and its cached bundles are still present.
-            // Staging below always reruns from the cached output, so compiled/ is reassembled
-            // either way; only the slow Unity invocation is avoided.
-            var prefabFingerprint = prefabInputsFingerprint;
-            var reuseCachedPrefabs = hasPrefabWork
-                && buildState.Matches(PrefabPhase, prefabFingerprint)
-                && prefabBundlesAllPresent;
-
-            if (reuseCachedPrefabs)
-            {
-                _log.Info("  Incremental: prefab inputs unchanged, reusing cached bundles.");
-            }
-            else
-            {
-                await BuildUnityAdditionPrefabs(projectDir, unityBuildDir, unityEditorPath);
-                if (hasPrefabWork)
-                    buildState.Record(PrefabPhase, prefabFingerprint, PrefabBundleFileNames(unityBuildDir));
-                else
-                    buildState.Remove(PrefabPhase);
-            }
-
             phaseSw.Restart();
             AdditionPrefabStaging.Stage(
                 sourceDirs: [.. prefabAdditionDirs, unityBuildDir],
@@ -608,14 +507,35 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
                 cacheKeyContext: gameVersion?.ToString());
             _log.Info($"  [timing] Prefab bundle staging: {phaseSw.Elapsed.TotalSeconds:F1}s");
         }
+
+        if (!combinedUnityPass)
+        {
+            // Skip the prefab batchmode (a Unity cold start) when its inputs are unchanged
+            // since the last successful compile and its cached bundles are still present.
+            // Staging below always reruns from the cached output, so compiled/ is reassembled
+            // either way; only the slow Unity invocation is avoided.
+            if (reusePrefabs)
+            {
+                _log.Info("  Incremental: prefab inputs unchanged, reusing cached bundles.");
+            }
+            else
+            {
+                await BuildUnityAdditionPrefabs(projectDir, unityBuildDir, unityEditorPath);
+                if (hasPrefabWork)
+                    buildState.Record(PrefabPhase, prefabInputsFingerprint, PrefabBundleFileNames(unityBuildDir));
+                else
+                    buildState.Remove(PrefabPhase);
+            }
+
+            StagePrefabs();
+        }
         // No pre-wipe when the prefab build is about to rerun: the cached bundles and
         // their Unity manifests ARE the incremental state that lets an unchanged prefab's
         // bundle skip rebuilding. BuildBundles prunes bundles whose prefab no longer
         // exists, and its verify-with-forced-retry covers the stale-manifest hazard the
         // wipe used to paper over.
 
-        // Template-only compile: no asset replacements, just emit the compiled manifest.
-        if (totalCompileInputCount == 0)
+        if (!hasAssets)
         {
             await File.WriteAllTextAsync(Path.Combine(outputDir, ModManifest.FileName), compiledManifest.ToJson());
             buildState.Save(projectDir);
@@ -624,189 +544,103 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
             return new CompilationResult { Success = true };
         }
 
-        List<string>? shippedBundleFiles = null;
-        if (useRawGlbPipeline)
+        // In the combined case the prefab bundles ship from the same Unity launch, so they
+        // have their own reuse test against their own fingerprint. Either half being stale
+        // launches Unity; each half is then told whether to do its work.
+        var assetPassPlan = PlanUnityAssetPass(combinedUnityPass, reuseAssets, reusePrefabs);
+        if (assetPassPlan == UnityAssetPassPlan.RebuildPrefabsOnly)
         {
-            if (assetPassPlan == UnityAssetPassPlan.RebuildPrefabsOnly)
-            {
-                // The expensive half (staging every addition asset, then baking the
-                // replacement bundles) is current while the prefab bundles are not. Run the
-                // standalone prefab pass instead of the combined one: it costs an extra Unity
-                // cold start but skips the replacement-bundle work entirely, and Unity's own
-                // per-bundle hashing means only the prefabs that actually changed rebuild.
-                _log.Info("  Incremental: asset inputs unchanged, rebuilding prefab bundles only.");
-                await BuildUnityAdditionPrefabs(projectDir, unityBuildDir, unityEditorPath);
-                buildState.Record(PrefabPhase, prefabInputsFingerprint, PrefabBundleFileNames(unityBuildDir));
-                compiledManifest.Meshes = recordedAssets?.Meshes
-                    ?? new Dictionary<string, MeshManifestEntry>(StringComparer.Ordinal);
-                shippedBundleFiles = recordedAssets!.BundleFiles;
-            }
-            else if (assetPassPlan == UnityAssetPassPlan.ReuseCachedBundles)
-            {
-                _log.Info("  Incremental: asset inputs unchanged, reusing cached bundles.");
-                compiledManifest.Meshes = recordedAssets?.Meshes
-                    ?? new Dictionary<string, MeshManifestEntry>(StringComparer.Ordinal);
-                shippedBundleFiles = recordedAssets!.BundleFiles;
-            }
-            else
-            {
-                _log.Info("  Using direct mesh replacement pipeline...");
-                phaseSw.Restart();
-                Directory.CreateDirectory(unityBuildDir);
-                var targetMeshNamesByBundleMesh = replacementEntries
-                    .Where(entry => !entry.SuppressMeshContract)
-                    .ToDictionary(entry => entry.BundleMeshName, entry => entry.TargetMeshName, StringComparer.Ordinal);
-
-                try
-                {
-                    // The cold-project batchmode retry lives inside the Unity invoker
-                    // (UnityBundleInvoker), so it fires per Unity pass here, before the mesh
-                    // contract extractor or a second pass depends on the pass-1 bundle.
-                    var buildResult = await GlbMeshBundleCompiler.BuildAsync(
-                        unityEditorPath,
-                        userUnityDir,
-                        bundleName,
-                        builtBundle,
-                        replacementEntries,
-                        replacementTextures,
-                        replacementSprites,
-                        replacementAudio,
-                        gameDataPath,
-                        targetMeshNamesByBundleMesh,
-                        // Fold the prefab build in only when the prefab half is actually
-                        // stale. An audio or sprite edit reruns this pass with the prefab
-                        // bundles already current, and rebuilding all of them would add the
-                        // whole prefab bundle cost back for nothing.
-                        runPrefabs: assetPassPlan == UnityAssetPassPlan.RunRawGlbWithPrefabs,
-                        log: _log);
-                    compiledManifest.Meshes = new Dictionary<string, MeshManifestEntry>(StringComparer.Ordinal);
-                    foreach (var entry in replacementEntries)
-                    {
-                        var bundleMeshName = entry.BundleMeshName;
-                        if (!buildResult.MeshBoneNames.TryGetValue(bundleMeshName, out var boneNames))
-                            continue;
-
-                        compiledManifest.Meshes[entry.TargetRendererPath] = new MeshManifestEntry
-                        {
-                            Source = entry.SourceReference ?? bundleMeshName,
-                            Compiled = new CompiledMeshMetadata
-                            {
-                                BoneNames = boneNames,
-                                Materials = buildResult.MeshMaterialBindings.GetValueOrDefault(bundleMeshName),
-                                TargetRendererPath = entry.TargetRendererPath,
-                                TargetMeshName = entry.TargetMeshName,
-                                TargetEntityName = entry.TargetEntityName,
-                            }
-                        };
-                    }
-                    shippedBundleFiles = [.. buildResult.BundleFiles];
-                }
-                catch (Exception ex)
-                {
-                    return Fail($"Direct mesh replacement pipeline failed: {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
-                }
-                _log.Info($"  [timing] Asset bundle build: {phaseSw.Elapsed.TotalSeconds:F1}s");
-
-                // Cache the mesh metadata and the planned bundle list so a later reuse can
-                // restore both without the Unity pass.
-                buildState.Record(AssetsPhase, assetsFingerprint, new AssetsPhaseState
-                {
-                    Meshes = compiledManifest.Meshes,
-                    BundleFiles = shippedBundleFiles,
-                });
-            }
-
-            if (combinedUnityPass)
-            {
-                phaseSw.Restart();
-                AdditionPrefabStaging.Stage(
-                    sourceDirs: [.. prefabAdditionDirs, unityBuildDir],
-                    bundlesDir,
-                    compiledManifest,
-                    gameDataPath,
-                    _log,
-                    restoredCacheDir: Path.Combine(projectDir, ".jiangyu", "restored_bundles"),
-                    cacheKeyContext: gameVersion?.ToString());
-                _log.Info($"  [timing] Prefab bundle staging: {phaseSw.Elapsed.TotalSeconds:F1}s");
-                // Prefabs ship from this same pass; record their fingerprint and bundle
-                // list so a later compile can reuse the cached bundles too.
-                buildState.Record(PrefabPhase, prefabInputsFingerprint, PrefabBundleFileNames(unityBuildDir));
-            }
+            // The expensive half (staging and baking every added asset) is current while the
+            // prefab bundles are not. Run the standalone prefab pass instead of the combined
+            // one: Unity's own per-bundle hashing means only the prefabs that actually
+            // changed rebuild.
+            _log.Info("  Incremental: asset inputs unchanged, rebuilding prefab bundles only.");
+            await BuildUnityAdditionPrefabs(projectDir, unityBuildDir, unityEditorPath);
+        }
+        else if (assetPassPlan == UnityAssetPassPlan.ReuseCachedBundles)
+        {
+            _log.Info("  Incremental: asset inputs unchanged, reusing cached bundles.");
         }
         else
         {
-            await StageRawModelFiles(userUnityDir, modelFiles);
-
-            // The cold-project batchmode retry lives inside the Unity invoker, keyed on the
-            // expected bundle path (set in InvokeUnityBuildForModels).
-            var success = await InvokeUnityBuildForModels(unityEditorPath, userUnityDir, bundleName);
-            if (!success)
-                return Fail("Unity build failed. Check logs for details.");
+            phaseSw.Restart();
+            Directory.CreateDirectory(unityBuildDir);
+            try
+            {
+                assetBundles = [.. await AssetBundleBuild.RunAsync(
+                    unityEditorPath,
+                    userUnityDir,
+                    bundleName,
+                    unityBuildDir,
+                    textures,
+                    sprites,
+                    audio,
+                    // Fold the prefab build in only when the prefab half is actually
+                    // stale. An audio or sprite edit reruns this pass with the prefab
+                    // bundles already current, and rebuilding all of them would add the
+                    // whole prefab bundle cost back for nothing.
+                    runPrefabs: assetPassPlan == UnityAssetPassPlan.RunAssetsWithPrefabs,
+                    log: _log)];
+            }
+            catch (Exception ex)
+            {
+                return Fail($"Asset bundle build failed: {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
+            }
+            _log.Info($"  [timing] Asset bundle build: {phaseSw.Elapsed.TotalSeconds:F1}s");
+            buildState.Record(AssetsPhase, assetsFingerprint, assetBundles);
         }
 
-        // Collect output
+        if (combinedUnityPass)
+        {
+            StagePrefabs();
+            // Recorded here for either plan that built them, so a later compile can reuse
+            // the cached prefab bundles too.
+            buildState.Record(PrefabPhase, prefabInputsFingerprint, PrefabBundleFileNames(unityBuildDir));
+        }
+
+        // Asset bundle files and prefab bundles share compiled/bundles/ (and the loader's mod
+        // dir), so a name landing in both would clobber on copy.
         phaseSw.Restart();
-        string destBundle;
-        if (useRawGlbPipeline)
+        var prefabClash = assetBundles
+            .Intersect(compiledManifest.AdditionPrefabs ?? [], StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (prefabClash.Count > 0)
+            return Fail($"Asset bundle name(s) [{string.Join(", ", prefabClash)}] collide with prefab bundle names. Rename the colliding prefab, UXML, or icon.");
+
+        Directory.CreateDirectory(bundlesDir);
+        foreach (var name in assetBundles)
+            File.Copy(Path.Combine(unityBuildDir, name), Path.Combine(bundlesDir, $"{name}.bundle"), overwrite: true);
+        // Drop outputs a previous plan produced but this one does not (any extensionless
+        // file plus its Unity .manifest sibling that is not in the current plan), so
+        // unity_build/ never accumulates dead bundles. Not limited to the current name
+        // prefix: a mod rename leaves the old prefix behind, and prefab bundles are
+        // excluded by their .bundle extension.
+        var live = assetBundles.ToHashSet(StringComparer.Ordinal);
+        foreach (var file in Directory.EnumerateFiles(unityBuildDir))
         {
-            var toShip = shippedBundleFiles ?? [];
-            var missingBundles = toShip
-                .Where(name => !File.Exists(Path.Combine(unityBuildDir, name)))
-                .ToList();
-            if (toShip.Count == 0 || missingBundles.Count > 0)
-                return Fail(DescribeMissingBundle(projectDir, Path.Combine(unityBuildDir, missingBundles.FirstOrDefault() ?? bundleName), unityBuildDir, useRawGlbPipeline));
-
-            // Replacement bundle files and addition prefab bundles share compiled/bundles/
-            // (and the loader's mod dir), so a name landing in both would clobber on copy.
-            var additionClash = toShip
-                .Intersect(compiledManifest.AdditionPrefabs ?? [], StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            if (additionClash.Count > 0)
-                return Fail($"Replacement bundle name(s) [{string.Join(", ", additionClash)}] collide with addition bundle names. Rename the colliding prefab, UXML, or icon.");
-
-            foreach (var name in toShip)
-                File.Copy(Path.Combine(unityBuildDir, name), Path.Combine(bundlesDir, $"{name}.bundle"), overwrite: true);
-            // Drop replacement outputs a previous plan produced but this one does not
-            // (any extensionless file plus its Unity .manifest sibling that is not in
-            // the current plan), so unity_build/ never accumulates dead bundles. Not
-            // limited to the current name prefix: a mod rename leaves the old prefix
-            // behind, and prefab bundles are excluded by their .bundle extension.
-            var live = toShip.ToHashSet(StringComparer.Ordinal);
-            foreach (var file in Directory.EnumerateFiles(unityBuildDir))
-            {
-                var name = Path.GetFileName(file);
-                var stem = name.EndsWith(".manifest", StringComparison.Ordinal)
-                    ? name[..^".manifest".Length]
-                    : name;
-                if (stem.EndsWith(".bundle", StringComparison.Ordinal))
-                    continue;
-                if (stem == Path.GetFileName(unityBuildDir))
-                    continue;
-                if (live.Contains(stem))
-                    continue;
-                ResilientFs.DeleteFile(file);
-            }
-            destBundle = Path.Combine(bundlesDir, $"{toShip[0]}.bundle");
-            _log.Info($"  [timing] Replacement bundle copy: {phaseSw.Elapsed.TotalSeconds:F1}s ({toShip.Count} bundle(s))");
+            var name = Path.GetFileName(file);
+            var stem = name.EndsWith(".manifest", StringComparison.Ordinal)
+                ? name[..^".manifest".Length]
+                : name;
+            if (stem.EndsWith(".bundle", StringComparison.Ordinal))
+                continue;
+            if (stem == Path.GetFileName(unityBuildDir))
+                continue;
+            if (live.Contains(stem))
+                continue;
+            ResilientFs.DeleteFile(file);
         }
-        else
-        {
-            if (!File.Exists(builtBundle))
-                return Fail(DescribeMissingBundle(projectDir, builtBundle, unityBuildDir, useRawGlbPipeline));
-            destBundle = Path.Combine(bundlesDir, $"{bundleName}.bundle");
-            File.Copy(builtBundle, destBundle, overwrite: true);
-            _log.Info($"  [timing] Replacement bundle copy: {phaseSw.Elapsed.TotalSeconds:F1}s");
-        }
+        _log.Info($"  [timing] Asset bundle copy: {phaseSw.Elapsed.TotalSeconds:F1}s ({assetBundles.Count} bundle(s))");
 
-        // Copy manifest alongside the bundle
+        // Copy manifest alongside the bundles
         await File.WriteAllTextAsync(Path.Combine(outputDir, ModManifest.FileName), compiledManifest.ToJson());
         buildState.Save(projectDir);
 
-        _log.Info($"  -> {Path.GetDirectoryName(destBundle)}");
+        _log.Info($"  -> {bundlesDir}");
         _log.Info($"  [timing] Total: {totalSw.Elapsed.TotalSeconds:F1}s");
         _log.Info("Done.");
 
-        return new CompilationResult { Success = true, BundlePath = destBundle };
+        return new CompilationResult { Success = true, BundlePath = Path.Combine(bundlesDir, $"{assetBundles[0]}.bundle") };
     }
 
     // Relative paths under unity/Assets/ that Unity or Jiangyu regenerate during compile, so they
@@ -814,7 +648,7 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
     // assets/ (already hashed via AssetInputsFingerprint, so hashing it here is both
     // redundant AND unstable — its Unity .meta GUIDs and staged copies change run-to-run, which
     // otherwise defeats incremental reuse entirely), and Library/Temp/obj are editor caches.
-    // Assets/Imported/ is left in: it is a real mesh-replacement input and only changes when the
+    // Assets/Imported/ is left in: baked prefabs reference it and it only changes when the
     // mod's import list does.
     private static bool IsRegeneratedAssetPath(string relative)
         => relative.StartsWith("Jiangyu/Staging/", StringComparison.Ordinal)
@@ -824,33 +658,21 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
 
     /// <summary>
     /// Which Unity work the asset section of a compile runs, given the reuse state of its two
-    /// independently fingerprinted halves (the raw-GLB replacement bundle and the addition
-    /// prefab bundles).
+    /// independently fingerprinted halves (the asset bundles and the prefab bundles).
     /// </summary>
     internal enum UnityAssetPassPlan
     {
         /// <summary>Both halves current: no Unity launch, cached bundles feed staging.</summary>
         ReuseCachedBundles,
         /// <summary>Asset half current, prefab half stale: the standalone prefab pass runs,
-        /// paying one Unity cold start to skip the replacement-bundle work entirely.</summary>
+        /// paying one Unity cold start to skip the asset work entirely.</summary>
         RebuildPrefabsOnly,
         /// <summary>Asset half stale, prefab half current (or the mod has no prefab half):
-        /// the raw-GLB pass runs without the folded prefab build.</summary>
-        RunRawGlb,
-        /// <summary>Both halves stale: the raw-GLB pass runs with the prefab build folded in,
+        /// the asset pass runs without the folded prefab build.</summary>
+        RunAssets,
+        /// <summary>Both halves stale: the asset pass runs with the prefab build folded in,
         /// one Unity launch covering both.</summary>
-        RunRawGlbWithPrefabs,
-    }
-
-    /// <summary>
-    /// The assets phase's cached payload: the mesh metadata the Unity pass derives and the
-    /// planned replacement bundle files it produced. Reuse restores both without a Unity
-    /// launch; a payload in an older shape deserialises to nulls and simply rebuilds.
-    /// </summary>
-    internal sealed class AssetsPhaseState
-    {
-        public Dictionary<string, MeshManifestEntry>? Meshes { get; set; }
-        public List<string>? BundleFiles { get; set; }
+        RunAssetsWithPrefabs,
     }
 
     // The prefab phase's cached payload: the bundle files the pass produced, recorded so
@@ -866,16 +688,16 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
 
     // The whole point of the split fingerprints: each half's staleness triggers only its own
     // work. Kept pure so the truth table is directly testable.
-    internal static UnityAssetPassPlan PlanUnityAssetPass(bool combinedUnityPass, bool reuseRawGlb, bool reuseCombinedPrefabs)
+    internal static UnityAssetPassPlan PlanUnityAssetPass(bool combinedUnityPass, bool reuseAssets, bool reuseCombinedPrefabs)
     {
         var prefabHalfCurrent = !combinedUnityPass || reuseCombinedPrefabs;
-        if (reuseRawGlb && !prefabHalfCurrent)
+        if (reuseAssets && !prefabHalfCurrent)
             return UnityAssetPassPlan.RebuildPrefabsOnly;
-        if (reuseRawGlb)
+        if (reuseAssets)
             return UnityAssetPassPlan.ReuseCachedBundles;
         return combinedUnityPass && !reuseCombinedPrefabs
-            ? UnityAssetPassPlan.RunRawGlbWithPrefabs
-            : UnityAssetPassPlan.RunRawGlb;
+            ? UnityAssetPassPlan.RunAssetsWithPrefabs
+            : UnityAssetPassPlan.RunAssets;
     }
 
     // Fingerprint of the surrounding Unity project, shared by both bundle passes because both
@@ -893,9 +715,9 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
             FileFingerprint.OfDirectory(Path.Combine(unityDir, "ProjectSettings")),
             FileFingerprint.OfFile(Path.Combine(unityDir, "Packages", "manifest.json")),
             // Bundle format tracks the Unity editor (resolved from the game's Unity version),
-            // and the cached mesh metadata schema and bundle-build logic track the Jiangyu
-            // toolchain version, so a game or compiler upgrade must invalidate the cache even
-            // when the mod's own files are unchanged.
+            // and the bundle-build logic tracks the Jiangyu toolchain version, so a game or
+            // compiler upgrade must invalidate the cache even when the mod's own files are
+            // unchanged.
             gameVersion ?? string.Empty,
             JiangyuVersion.Current);
 
@@ -915,9 +737,8 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
             FileFingerprint.OfDirectory(Path.Combine(unityDir, "Assets"), IsRegeneratedAssetPath),
             unityProjectFingerprint);
 
-    // Fingerprint of the inputs the raw-GLB Unity pass reads: the mod's assets/ tree (every
-    // replacement and addition texture, sprite, audio clip and mesh) plus the surrounding Unity
-    // project, which carries the game and toolchain versions. Deliberately NOT the unity/Assets
+    // Fingerprint of the inputs the asset pass reads: the mod's assets/ tree (every texture,
+    // sprite and audio clip) plus the surrounding Unity project, which carries the game and toolchain versions. Deliberately NOT the unity/Assets
     // content: that pass stages everything it needs out of assets/, so a prefab re-bake leaves
     // this bundle current.
     // The bundle name is an input too: it prefixes every planned bundle file, so a mod
@@ -925,7 +746,7 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
     // Portrait assignments affect texture sampling even when the image bytes are unchanged.
     internal static string AssetInputsFingerprint(
         string projectDir, string unityProjectFingerprint, string bundleName,
-        IEnumerable<GlbMeshBundleCompiler.CompiledTexture> textures)
+        IEnumerable<AddedAsset> textures)
         => FileFingerprint.Combine(
             FileFingerprint.OfDirectory(Path.Combine(projectDir, "assets")),
             unityProjectFingerprint,
@@ -1046,7 +867,7 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
         if (!AdditionPrefabStaging.ShouldInvokeUnityForBundles(projectDir))
         {
             // The modder removed their last prefab, UXML or icon: clear the previous
-            // compile's bundles so Stage does not re-ship them. Replacement bundles and their
+            // compile's bundles so Stage does not re-ship them. Asset bundles and their
             // manifests stay. When any of them DO exist there is no wipe at all: the cached
             // bundles and their Unity manifests are the incremental state that lets
             // unchanged sources skip rebuilding, and BuildBundles prunes individual
@@ -1066,7 +887,7 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
         // Bundle files persist across compiles as incremental state, so their existence
         // proves nothing about this run. The build script writes this token to the
         // marker as its last act; a fresh marker with the right token is the only
-        // acceptable success signal (same protocol as the mesh pass).
+        // acceptable success signal (same protocol as the asset pass).
         var markerPath = Path.Combine(projectDir, ".jiangyu", "unity_build_prefabs.done");
         var completionToken = Guid.NewGuid().ToString("N");
         if (File.Exists(markerPath))
@@ -1131,658 +952,13 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
     }
 
     internal static bool HasAnyAssetSources(string projectDir)
-    {
-        return DirectoryHasAnyFile(Path.Combine(projectDir, "assets", "replacements"))
-            || AdditionPaths.ScanDirs(projectDir).Any(DirectoryHasAnyFile);
-    }
+        => AdditionPaths.ScanDirs(projectDir).Any(DirectoryHasAnyFile);
 
     private static bool DirectoryHasAnyFile(string path)
     {
         return Directory.Exists(path)
             && Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).Any();
     }
-
-    private List<GlbMeshBundleCompiler.MeshSourceEntry> DiscoverReplacementMeshEntries(string projectDir, string replacementsRoot, string cachePath, string gameDataPath, AssetPipelineService assetPipeline)
-    {
-        if (!Directory.Exists(replacementsRoot))
-            return [];
-
-        var modelsRoot = Path.Combine(replacementsRoot, "models");
-        if (!Directory.Exists(modelsRoot))
-            return [];
-
-        var unsupportedFiles = CollectAssetFiles(modelsRoot, "*.fbx", "*.obj");
-        if (unsupportedFiles.Length > 0)
-        {
-            var relativeFiles = unsupportedFiles
-                .Select(file => Path.GetRelativePath(projectDir, file))
-                .OrderBy(path => path, StringComparer.Ordinal)
-                .ToArray();
-            throw new InvalidOperationException(
-                "Convention-first replacements currently require .gltf or .glb files under assets/replacements/. " +
-                $"Unsupported files: {string.Join(", ", relativeFiles)}");
-        }
-
-        AssetIndex index = LoadAssetIndex(cachePath)
-            ?? throw new InvalidOperationException(
-                $"Asset index not found or unreadable at '{Path.Combine(cachePath, AssetIndexFileName)}'. Run 'jiangyu assets index' first.");
-
-        var entries = new List<GlbMeshBundleCompiler.MeshSourceEntry>();
-        foreach (var targetDirectory in Directory.GetDirectories(modelsRoot))
-        {
-            var targetAlias = Path.GetFileName(targetDirectory);
-            if (!ReplacementPaths.TryParseReplacementAlias(targetAlias, out var targetName, out var targetPathId))
-            {
-                throw new InvalidOperationException(
-                    $"Replacement target directory '{targetDirectory}' has an invalid name.");
-            }
-
-            var target = ResolveReplacementModelTarget(index, targetAlias, targetName, targetPathId);
-            var modelFiles = CollectAssetFiles(targetDirectory, "*.gltf", "*.glb");
-            if (modelFiles.Length == 0)
-                throw new InvalidOperationException($"Replacement target '{targetAlias}' does not contain a .gltf or .glb model.");
-            if (modelFiles.Length > 1)
-            {
-                var relativeFiles = modelFiles
-                    .Select(file => Path.GetRelativePath(projectDir, file))
-                    .OrderBy(path => path, StringComparer.Ordinal);
-                throw new InvalidOperationException(
-                    $"Replacement target '{targetAlias}' must contain exactly one .gltf or .glb model. Found: {string.Join(", ", relativeFiles)}");
-            }
-
-            var file = modelFiles[0];
-            var bindPoseReferencePath = EnsureBindPoseReferenceExport(projectDir, target, assetPipeline);
-            var providedMeshCandidates = MeshRendererPathResolver.DiscoverReplacementMeshPathCandidates(file);
-            var expectedTargets = AssetInspector.GetSkinnedMeshTargetsForIndexedObject(gameDataPath, target.Collection, target.PathId);
-            if (expectedTargets.Count == 0)
-                throw new InvalidOperationException(
-                    $"Replacement target '{targetAlias}' [{target.CanonicalPath ?? $"{target.Collection}:{target.PathId}"}] has no skinned mesh renderer targets to replace.");
-            var emitMeshDiscoveryDiagnostics = MeshRendererPathResolver.IsDiagnosticsEnabled();
-            var ambiguousRuntimeMeshNames = GetAmbiguousRuntimeMeshNames(
-                index,
-                [.. expectedTargets
-                    .Select(x => x.MeshName)
-                    .Where(name => !string.IsNullOrWhiteSpace(name))
-                    .Distinct(StringComparer.Ordinal)]);
-
-            var resolvedTargets = MeshRendererPathResolver.ResolveReplacementRendererTargets(expectedTargets, providedMeshCandidates, out var missingTargetPaths);
-            if (resolvedTargets.Count == 0)
-            {
-                throw new InvalidOperationException(
-                    $"Replacement model '{Path.GetRelativePath(projectDir, file)}' does not contain any renderer paths that match target '{targetAlias}'. " +
-                    $"Expected at least one of: {MeshRendererPathResolver.FormatNameListPreview(expectedTargets.Select(x => x.RendererPath), 16)}");
-            }
-
-            MeshRendererPathResolver.ValidateReplacementMeshPrimitiveContract(file, bindPoseReferencePath, resolvedTargets);
-
-            if (emitMeshDiscoveryDiagnostics && missingTargetPaths.Length > 0)
-            {
-                _log.Warning(
-                    $"Replacement target '{targetAlias}' has renderer paths with no replacement in '{Path.GetRelativePath(projectDir, file)}'. " +
-                    $"Original game meshes will be kept for: {MeshRendererPathResolver.FormatNameListPreview(missingTargetPaths, 24)}");
-            }
-
-            if (emitMeshDiscoveryDiagnostics && ambiguousRuntimeMeshNames.Count > 0)
-            {
-                _log.Warning(
-                    $"Replacement target '{targetAlias}' includes runtime-ambiguous mesh name(s): {MeshRendererPathResolver.FormatNameListPreview(ambiguousRuntimeMeshNames, 24)}. " +
-                    "Jiangyu will skip mesh-contract injection for those meshes and rely on runtime live-skeleton binding.");
-            }
-
-            foreach (var resolved in resolvedTargets)
-            {
-                var bundleMeshName = MeshRendererPathResolver.BuildBundleMeshName(resolved.TargetRendererPath, resolved.TargetMeshName);
-                entries.Add(new GlbMeshBundleCompiler.MeshSourceEntry
-                {
-                    SourceFilePath = file,
-                    BundleMeshName = bundleMeshName,
-                    SourceMeshName = resolved.SourceSelector,
-                    TargetMeshName = resolved.TargetMeshName,
-                    TargetRendererPath = resolved.TargetRendererPath,
-                    TargetMeshMaxHalfExtent = resolved.TargetMeshMaxHalfExtent,
-                    HasExplicitMeshName = true,
-                    SourceReference = BuildSourceReference(projectDir, file, bundleMeshName),
-                    BindPoseReferencePath = bindPoseReferencePath,
-                    TargetEntityName = target.Name,
-                    SuppressMeshContract = ambiguousRuntimeMeshNames.Contains(resolved.TargetMeshName),
-                });
-            }
-        }
-
-        var duplicateTargets = entries
-            .GroupBy(entry => entry.BundleMeshName, StringComparer.Ordinal)
-            .Where(group => group.Count() > 1)
-            .OrderBy(group => group.Key, StringComparer.Ordinal)
-            .ToList();
-
-        if (duplicateTargets.Count > 0)
-        {
-            var messages = duplicateTargets.Select(group =>
-            {
-                var sources = group
-                    .Select(entry => entry.SourceReference ?? entry.SourceFilePath)
-                    .OrderBy(path => path, StringComparer.Ordinal);
-                return $"{group.Key} <- {string.Join(", ", sources)}";
-            });
-
-            throw new InvalidOperationException(
-                "Multiple replacement meshes resolve to the same compiled bundle mesh under assets/replacements/: " +
-                string.Join("; ", messages));
-        }
-
-        return [.. entries
-            .OrderBy(entry => entry.SourceReference, StringComparer.Ordinal)
-            .ThenBy(entry => entry.BundleMeshName, StringComparer.Ordinal)];
-    }
-
-    internal static AssetIndex? LoadAssetIndex(string cachePath)
-    {
-        var indexPath = Path.Combine(cachePath, AssetIndexFileName);
-        if (!File.Exists(indexPath))
-            return null;
-
-        return JsonSerializer.Deserialize<AssetIndex>(File.ReadAllText(indexPath));
-    }
-
-    /// <summary>
-    /// Loads the original atlas Texture2D from game data and returns its decoded RGBA32 pixels.
-    /// Used by atlas compositing to obtain the base image that sprite replacements are
-    /// composited into.
-    /// </summary>
-    private static (int Width, int Height, byte[] Rgba)? LoadAtlasBitmap(
-        AssetPipelineService assetPipeline,
-        string atlasName,
-        string collection,
-        long pathId,
-        ILogSink log)
-    {
-        try
-        {
-            return assetPipeline.LoadTexture2dRgba(atlasName, collection, pathId);
-        }
-        catch (Exception ex)
-        {
-            log.Error($"Failed to load atlas texture '{atlasName}' (pathId={pathId}): {ex.Message}");
-            return null;
-        }
-    }
-
-    private static ReplacementModelTarget ResolveReplacementModelTarget(AssetIndex index, string alias, string targetName, long? targetPathId)
-    {
-        var candidates = index.Assets?
-            .Where(entry =>
-                (string.Equals(entry.ClassName, "GameObject", StringComparison.Ordinal) ||
-                 string.Equals(entry.ClassName, "PrefabHierarchyObject", StringComparison.Ordinal)) &&
-                string.Equals(entry.Name, targetName, StringComparison.Ordinal) &&
-                (!targetPathId.HasValue || entry.PathId == targetPathId.Value))
-            .ToList()
-            ?? [];
-
-        if (candidates.Count == 0)
-            throw new InvalidOperationException(
-                $"Replacement target '{alias}' could not be resolved in the asset index. " +
-                "Use 'jiangyu assets search <name> --type PrefabHierarchyObject' to find the preferred target, or '--type GameObject' for the lower-level fallback.");
-
-        // When pathId was not specified, collapse PHO→backing GO pairs so a
-        // name that exists as both PHO and GO counts as one effective target.
-        if (!targetPathId.HasValue && candidates.Count > 1)
-        {
-            var deduped = new Dictionary<(string Collection, long PathId), AssetEntry>();
-            foreach (var entry in candidates)
-            {
-                var resolved = AssetPipelineService.ResolveGameObjectBacking(index, entry);
-                var key = (resolved.Collection ?? string.Empty, resolved.PathId);
-                deduped.TryAdd(key, resolved);
-            }
-            candidates = [.. deduped.Values];
-        }
-
-        if (candidates.Count > 1)
-        {
-            var matches = candidates
-                .Select(entry => entry.CanonicalPath ?? $"{entry.Collection}/{entry.Name}--{entry.PathId}")
-                .OrderBy(path => path, StringComparer.Ordinal);
-            throw new InvalidOperationException(
-                $"Replacement target '{alias}' is ambiguous in the asset index. " +
-                $"Disambiguate with '--pathId', e.g. '{targetName}--<pathId>'. Candidates: {string.Join(", ", matches)}");
-        }
-
-        var candidate = candidates[0];
-        var finalResolved = AssetPipelineService.ResolveGameObjectBacking(index, candidate);
-        return new ReplacementModelTarget(alias, finalResolved.Name ?? targetName, finalResolved.PathId, finalResolved.Collection ?? string.Empty, finalResolved.CanonicalPath);
-    }
-
-    internal static ReplacementTextureTarget ResolveReplacementTextureTarget(AssetIndex index, string alias, string targetName, long? targetPathId, ILogSink log)
-    {
-        var candidates = index.Assets?
-            .Where(entry =>
-                string.Equals(entry.ClassName, "Texture2D", StringComparison.Ordinal) &&
-                string.Equals(entry.Name, targetName, StringComparison.Ordinal) &&
-                (!targetPathId.HasValue || entry.PathId == targetPathId.Value))
-            .ToList()
-            ?? [];
-
-        if (candidates.Count == 0)
-            throw new InvalidOperationException(
-                $"Replacement target '{alias}' could not be resolved as a Texture2D in the asset index. Use 'jiangyu assets search <name> --type Texture2D'.");
-
-        if (candidates.Count > 1)
-        {
-            var canonicalPaths = candidates
-                .Select(entry => entry.CanonicalPath ?? $"{entry.Collection}/Texture2D/{entry.Name}--{entry.PathId}")
-                .OrderBy(path => path, StringComparer.Ordinal)
-                .ToArray();
-            log.Warning(
-                $"Replacement '{targetName}' will paint {candidates.Count} Texture2D instances: {string.Join(", ", canonicalPaths)}");
-        }
-
-        // The runtime paints every loaded Texture2D whose `name` matches, so the chosen
-        // canonical entry only affects compile-log identity strings. Pick lowest pathId
-        // for deterministic output.
-        var canonical = candidates.OrderBy(entry => entry.PathId).First();
-        return new ReplacementTextureTarget(alias, canonical.Name ?? targetName, canonical.PathId, canonical.Collection ?? string.Empty, canonical.CanonicalPath);
-    }
-
-    private static ReplacementAudioTarget ResolveReplacementAudioTarget(AssetIndex index, string alias, string targetName, long? targetPathId, ILogSink log)
-    {
-        var candidates = index.Assets?
-            .Where(entry =>
-                string.Equals(entry.ClassName, "AudioClip", StringComparison.Ordinal) &&
-                string.Equals(entry.Name, targetName, StringComparison.Ordinal) &&
-                (!targetPathId.HasValue || entry.PathId == targetPathId.Value))
-            .ToList()
-            ?? [];
-
-        if (candidates.Count == 0)
-            throw new InvalidOperationException(
-                $"Replacement target '{alias}' could not be resolved as an AudioClip in the asset index. Use 'jiangyu assets search <name> --type AudioClip'.");
-
-        if (candidates.Count > 1)
-        {
-            var canonicalPaths = candidates
-                .Select(entry => entry.CanonicalPath ?? $"{entry.Collection}/AudioClip/{entry.Name}--{entry.PathId}")
-                .OrderBy(path => path, StringComparer.Ordinal)
-                .ToArray();
-            log.Warning(
-                $"Replacement '{targetName}' will substitute {candidates.Count} AudioClip instances: {string.Join(", ", canonicalPaths)}");
-        }
-
-        // Runtime substitution is by `clip.name`, so the chosen canonical only labels
-        // log output. Lowest pathId for deterministic builds.
-        var canonical = candidates.OrderBy(entry => entry.PathId).First();
-        return new ReplacementAudioTarget(alias, canonical.Name ?? targetName, canonical.PathId, canonical.Collection ?? string.Empty, canonical.CanonicalPath);
-    }
-
-    private static ReplacementSpriteTarget ResolveReplacementSpriteTarget(AssetIndex index, string alias, string targetName, long? targetPathId, ILogSink log)
-    {
-        var candidates = index.Assets?
-            .Where(entry =>
-                string.Equals(entry.ClassName, "Sprite", StringComparison.Ordinal) &&
-                string.Equals(entry.Name, targetName, StringComparison.Ordinal) &&
-                (!targetPathId.HasValue || entry.PathId == targetPathId.Value))
-            .ToList()
-            ?? [];
-
-        if (candidates.Count == 0)
-            throw new InvalidOperationException(
-                $"Replacement target '{alias}' could not be resolved as a Sprite in the asset index. Use 'jiangyu assets search <name> --type Sprite'.");
-
-        if (candidates.Count > 1)
-        {
-            var canonicalPaths = candidates
-                .Select(entry => entry.CanonicalPath ?? $"{entry.Collection}/Sprite/{entry.Name}--{entry.PathId}")
-                .OrderBy(path => path, StringComparer.Ordinal)
-                .ToArray();
-            log.Warning(
-                $"Replacement '{targetName}' will paint {candidates.Count} Sprite instances: {string.Join(", ", canonicalPaths)}");
-        }
-
-        // Runtime resolution is by `sprite.name`, so the canonical entry is purely a label.
-        // Lowest pathId for deterministic builds.
-        var canonical = candidates.OrderBy(entry => entry.PathId).First();
-        return new ReplacementSpriteTarget(alias, canonical.Name ?? targetName, canonical.PathId, canonical.Collection ?? string.Empty, canonical.CanonicalPath);
-    }
-
-    private static HashSet<string> GetAmbiguousRuntimeMeshNames(AssetIndex index, IReadOnlyList<string> expectedMeshNames)
-    {
-        return [.. expectedMeshNames
-            .Where(name =>
-            {
-                var matchCount = index.Assets?
-                    .Count(entry =>
-                        string.Equals(entry.ClassName, "Mesh", StringComparison.Ordinal) &&
-                        string.Equals(entry.Name, name, StringComparison.Ordinal))
-                    ?? 0;
-                return matchCount > 1;
-            })
-            .Distinct(StringComparer.Ordinal)];
-    }
-
-    /// <summary>
-    /// Classifies whether a sprite target's backing Texture2D is unique (no co-tenants)
-    /// or atlas-backed (shared with other sprites). Returns the classification with the
-    /// backing texture identity and co-tenant count. For atlas-backed sprites, the caller
-    /// routes through compile-time atlas compositing instead of rejecting.
-    /// </summary>
-    internal static SpriteBackingClassification ClassifySpriteBackingTexture(AssetIndex index, ReplacementSpriteTarget target)
-    {
-        var targetEntry = index.Assets?.FirstOrDefault(entry =>
-            string.Equals(entry.ClassName, "Sprite", StringComparison.Ordinal) &&
-            string.Equals(entry.Name, target.Name, StringComparison.Ordinal) &&
-            entry.PathId == target.PathId);
-
-        if (targetEntry is null)
-            return new SpriteBackingClassification { IsAtlasBacked = false };
-
-        var spriteMeta = targetEntry.Sprite;
-        if (spriteMeta?.BackingTexturePathId is null)
-        {
-            throw new InvalidOperationException(
-                $"Replacement sprite target '{target.Alias}' is missing backing-texture information in the asset index. " +
-                "Rebuild the index with 'jiangyu assets index' so the compiler can verify sprite atlas membership. " +
-                "Sprite replacement requires backing-texture identity for atlas compositing.");
-        }
-
-        if (spriteMeta.TextureRectWidth is null || spriteMeta.TextureRectHeight is null)
-        {
-            throw new InvalidOperationException(
-                $"Replacement sprite target '{target.Alias}' is missing textureRect metadata in the asset index. " +
-                "Rebuild the index with 'jiangyu assets index' (the index format includes sprite atlas metadata).");
-        }
-
-        var backingPathId = spriteMeta.BackingTexturePathId.Value;
-        var backingCollection = spriteMeta.BackingTextureCollection;
-
-        var coTenants = index.Assets?
-            .Where(entry =>
-                string.Equals(entry.ClassName, "Sprite", StringComparison.Ordinal) &&
-                entry.Sprite?.BackingTexturePathId == backingPathId &&
-                string.Equals(entry.Sprite?.BackingTextureCollection, backingCollection, StringComparison.Ordinal) &&
-                !(entry.PathId == target.PathId &&
-                  string.Equals(entry.Collection, target.Collection, StringComparison.Ordinal)))
-            .ToList()
-            ?? [];
-
-        return new SpriteBackingClassification
-        {
-            IsAtlasBacked = coTenants.Count > 0,
-            BackingTexturePathId = backingPathId,
-            BackingTextureCollection = backingCollection,
-            BackingTextureName = spriteMeta.BackingTextureName,
-            CoTenantCount = coTenants.Count,
-            TextureRectX = spriteMeta.TextureRectX!.Value,
-            TextureRectY = spriteMeta.TextureRectY!.Value,
-            TextureRectWidth = spriteMeta.TextureRectWidth!.Value,
-            TextureRectHeight = spriteMeta.TextureRectHeight!.Value,
-            PackingRotation = spriteMeta.PackingRotation ?? 0,
-        };
-    }
-
-    /// <summary>Result of <see cref="ClassifySpriteBackingTexture"/>.</summary>
-    internal sealed class SpriteBackingClassification
-    {
-        public bool IsAtlasBacked { get; init; }
-        public long BackingTexturePathId { get; init; }
-        public string? BackingTextureCollection { get; init; }
-        public string? BackingTextureName { get; init; }
-        public int CoTenantCount { get; init; }
-        public float TextureRectX { get; init; }
-        public float TextureRectY { get; init; }
-        public float TextureRectWidth { get; init; }
-        public float TextureRectHeight { get; init; }
-        public int PackingRotation { get; init; }
-    }
-
-    internal static (ReplacementSpriteTarget Target, SpriteBackingClassification Classification) ResolveAndClassifySpriteTarget(
-        AssetIndex index,
-        string alias,
-        string targetName,
-        long? targetPathId,
-        ILogSink log)
-    {
-        var target = ResolveReplacementSpriteTarget(index, alias, targetName, targetPathId, log);
-        var classification = ClassifySpriteBackingTexture(index, target);
-        return (target, classification);
-    }
-
-    /// <summary>
-    /// Rejects WAV replacements whose header sample rate or channel count differ
-    /// from the indexed target. Unity resamples mismatches at playback time,
-    /// which pitch-shifts the sound; a compile-time rejection is more useful to
-    /// a modder than silent pitch distortion. Non-WAV formats (OGG, MP3) are
-    /// not inspected here and the check is skipped with no error — those
-    /// modders get Unity's runtime resampling if they mismatch.
-    /// </summary>
-    internal static void ValidateAudioFileMatchesTarget(AssetIndex index, ReplacementAudioTarget target, string filePath)
-    {
-        var targetEntry = index.Assets?.FirstOrDefault(entry =>
-            string.Equals(entry.ClassName, "AudioClip", StringComparison.Ordinal) &&
-            string.Equals(entry.Name, target.Name, StringComparison.Ordinal) &&
-            entry.PathId == target.PathId);
-
-        if (targetEntry is null) return;
-        var audioMeta = targetEntry.Audio;
-        if (audioMeta?.Frequency is null || audioMeta.Channels is null) return;
-
-        var ext = Path.GetExtension(filePath).ToLowerInvariant();
-        if (ext != ".wav") return;
-
-        if (!TryReadWavHeader(filePath, out var sourceFrequency, out var sourceChannels))
-            return;
-
-        if (sourceFrequency == audioMeta.Frequency.Value && sourceChannels == audioMeta.Channels.Value)
-            return;
-
-        throw new InvalidOperationException(
-            $"Replacement audio target '{target.Alias}' has a WAV source at {sourceFrequency}Hz {sourceChannels}ch, " +
-            $"but the target AudioClip is {audioMeta.Frequency.Value}Hz {audioMeta.Channels.Value}ch. " +
-            "Unity would resample the mismatch at runtime, which pitch-shifts the sound. " +
-            "Re-export the source at the target's rate and channel layout, or ship a format Jiangyu doesn't validate (OGG/MP3) if runtime resampling is acceptable.");
-    }
-
-    internal static ReplacementAudioTarget ResolveAndValidateAudioTarget(
-        AssetIndex index,
-        string alias,
-        string targetName,
-        long? targetPathId,
-        string filePath,
-        ILogSink log)
-    {
-        var target = ResolveReplacementAudioTarget(index, alias, targetName, targetPathId, log);
-        ValidateAudioFileMatchesTarget(index, target, filePath);
-        return target;
-    }
-
-    internal static IReadOnlyList<ResolvedReplacementMeshName> ResolveReplacementMeshNames(
-        IReadOnlyList<string> expectedMeshNames,
-        IReadOnlyList<string> providedMeshNames,
-        out string[] unexpectedMeshNames,
-        out string[] collapsedDuplicateMeshNames)
-    {
-        var expectedSet = new HashSet<string>(expectedMeshNames, StringComparer.Ordinal);
-        var candidatesByTarget = expectedMeshNames.ToDictionary(name => name, _ => new List<string>(), StringComparer.Ordinal);
-        var unresolved = new List<string>();
-
-        foreach (var provided in providedMeshNames)
-        {
-            if (MeshRendererPathResolver.TryResolveTargetMeshNameFromProvided(provided, expectedSet, out var targetName))
-            {
-                candidatesByTarget[targetName].Add(provided);
-                continue;
-            }
-
-            unresolved.Add(provided);
-        }
-
-        var resolved = new List<ResolvedReplacementMeshName>();
-        var collapsedDuplicates = new List<string>();
-        foreach (var targetName in expectedMeshNames)
-        {
-            if (!candidatesByTarget.TryGetValue(targetName, out var candidates) || candidates.Count == 0)
-                continue;
-
-            var selected = candidates
-                .OrderBy(candidate => MeshRendererPathResolver.GetResolvedMeshNameSortKey(candidate, targetName))
-                .ThenBy(candidate => candidate, StringComparer.Ordinal)
-                .First();
-
-            foreach (var candidate in candidates.Where(candidate => !candidate.Equals(selected, StringComparison.Ordinal)))
-            {
-                collapsedDuplicates.Add(candidate);
-            }
-
-            resolved.Add(new ResolvedReplacementMeshName(targetName, selected));
-        }
-
-        unexpectedMeshNames = [.. unresolved.OrderBy(name => name, StringComparer.Ordinal)];
-        collapsedDuplicateMeshNames = [.. collapsedDuplicates.Distinct(StringComparer.Ordinal).OrderBy(name => name, StringComparer.Ordinal)];
-        return resolved;
-    }
-
-    private static bool TryReadWavHeader(string path, out int sampleRate, out int channels)
-    {
-        sampleRate = 0;
-        channels = 0;
-        try
-        {
-            using var stream = File.OpenRead(path);
-            using var reader = new BinaryReader(stream);
-
-            // RIFF header: "RIFF" (4) + size (4) + "WAVE" (4).
-            if (reader.ReadUInt32() != 0x46464952u) return false; // "RIFF"
-            reader.ReadUInt32();
-            if (reader.ReadUInt32() != 0x45564157u) return false; // "WAVE"
-
-            // Walk chunks until we find "fmt ".
-            while (stream.Position + 8 <= stream.Length)
-            {
-                var chunkId = reader.ReadUInt32();
-                var chunkSize = reader.ReadUInt32();
-
-                if (chunkId == 0x20746d66u) // "fmt "
-                {
-                    if (chunkSize < 16) return false;
-                    reader.ReadUInt16(); // audio format
-                    channels = reader.ReadUInt16();
-                    sampleRate = (int)reader.ReadUInt32();
-                    return channels > 0 && sampleRate > 0;
-                }
-
-                // Skip this chunk. Chunks are word-aligned.
-                var skip = chunkSize + (chunkSize % 2);
-                if (stream.Position + skip > stream.Length) return false;
-                stream.Seek(skip, SeekOrigin.Current);
-            }
-
-            return false;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    // JIANGYU-CONTRACT: the bind-pose retargeting reference is the cleaned authoring
-    // export (ModelCleaner-normalised, metre-space, no LOD containers). Retarget
-    // correction is expressed relative to the modder's authoring space, and modders
-    // start from the same cleaned export — so authored and reference bindposes live
-    // in the same coordinate system. Using raw game-native bindposes as the reference
-    // breaks retargeting across the board because authored vertices are in cleaned
-    // space while reference bindposes would be in raw centimetre-scale. Pass-2 of
-    // the Unity build (MeshContractExtractor + MeshBundleBuilder) separately stamps
-    // the final mesh bindposes back to game-native values; the drift between cleaned
-    // and game-native bindposes currently shows as wheel scale/orbit on vehicle rigs
-    // and is tracked as a separate correctness work item. Scope: proven skinned
-    // replacement path.
-    private static string EnsureBindPoseReferenceExport(string projectDir, ReplacementModelTarget target, AssetPipelineService assetPipeline)
-    {
-        var referenceDirectory = Path.Combine(projectDir, ".jiangyu", "bind_pose_references", ReplacementPaths.BuildModelReplacementAlias(target.Name, target.PathId));
-        var referenceModelPath = Path.Combine(referenceDirectory, "model.gltf");
-        var referenceManifestPath = Path.Combine(referenceDirectory, BindPoseReferenceManifestFileName);
-        var assetIndexManifest = assetPipeline.LoadManifest()
-            ?? throw new InvalidOperationException("Asset index manifest could not be loaded while preparing bind-pose references.");
-
-        if (File.Exists(referenceModelPath)
-            && TryLoadBindPoseReferenceManifest(referenceManifestPath, out var referenceManifest)
-            && string.Equals(referenceManifest.GameAssemblyHash, assetIndexManifest.GameAssemblyHash, StringComparison.Ordinal))
-        {
-            return referenceModelPath;
-        }
-
-        if (Directory.Exists(referenceDirectory))
-            Directory.Delete(referenceDirectory, recursive: true);
-
-        assetPipeline.ExportModel(target.Name, referenceDirectory, clean: true, target.Collection, target.PathId);
-        if (!File.Exists(referenceModelPath))
-        {
-            throw new InvalidOperationException(
-                $"Failed to auto-export bind-pose reference model for target '{target.Name}--{target.PathId}'.");
-        }
-
-        Directory.CreateDirectory(referenceDirectory);
-        File.WriteAllText(
-            referenceManifestPath,
-            JsonSerializer.Serialize(
-                new BindPoseReferenceManifest { GameAssemblyHash = assetIndexManifest.GameAssemblyHash },
-                JsonOptions));
-
-        return referenceModelPath;
-    }
-
-    private static bool TryLoadBindPoseReferenceManifest(string path, out BindPoseReferenceManifest manifest)
-    {
-        manifest = new BindPoseReferenceManifest();
-        if (!File.Exists(path))
-            return false;
-
-        try
-        {
-            var loaded = JsonSerializer.Deserialize<BindPoseReferenceManifest>(File.ReadAllText(path), JsonOptions);
-            if (loaded is null || string.IsNullOrWhiteSpace(loaded.GameAssemblyHash))
-                return false;
-
-            manifest = loaded;
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private sealed class BindPoseReferenceManifest
-    {
-        public string? GameAssemblyHash { get; init; }
-    }
-
-    private static string BuildSourceReference(string projectDir, string filePath, string meshName)
-    {
-        var relativePath = Path.GetRelativePath(projectDir, filePath)
-            .Replace(Path.DirectorySeparatorChar, '/');
-        return $"{relativePath}#{meshName}";
-    }
-
-    /// <summary>
-    /// Parses "assets/replacements/file.fbx#meshname" into (absolute file path, mesh name).
-    /// If no #fragment, the mesh name defaults to the filename without extension.
-    /// </summary>
-    public static ParsedAssetReference ParseAssetReference(string reference, string projectDir)
-    {
-        var hashIndex = reference.IndexOf('#');
-        if (hashIndex >= 0)
-        {
-            var filePart = reference[..hashIndex];
-            var meshName = reference[(hashIndex + 1)..];
-            return new ParsedAssetReference(Path.GetFullPath(filePart, projectDir), meshName, HasExplicitMeshName: true);
-        }
-
-        var fullPath = Path.GetFullPath(reference, projectDir);
-        return new ParsedAssetReference(fullPath, Path.GetFileNameWithoutExtension(fullPath), HasExplicitMeshName: false);
-    }
-
-    public static bool IsGlbPath(string filePath)
-        => string.Equals(Path.GetExtension(filePath), ".glb", StringComparison.OrdinalIgnoreCase) ||
-           string.Equals(Path.GetExtension(filePath), ".gltf", StringComparison.OrdinalIgnoreCase);
 
     public static string[] CollectAssetFiles(string directory, params string[] patterns)
     {
@@ -1792,149 +968,6 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
         return [.. patterns
             .SelectMany(p => Directory.GetFiles(directory, p, SearchOption.AllDirectories))
             .OrderBy(f => f)];
-    }
-
-    internal static IReadOnlyList<string> BuildIncompleteLodWarnings(
-        string targetAlias,
-        IReadOnlyList<string> expectedMeshNames,
-        IReadOnlyList<string> providedMeshNames)
-    {
-        var expectedFamilies = BuildLodFamilies(expectedMeshNames);
-        if (expectedFamilies.Count == 0)
-            return [];
-
-        var providedSet = new HashSet<string>(providedMeshNames, StringComparer.Ordinal);
-        var warnings = new List<string>();
-
-        foreach (var family in expectedFamilies.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-        {
-            var expectedFamilyMeshes = family.Value.OrderBy(name => name, StringComparer.Ordinal).ToArray();
-            var providedFamilyMeshes = expectedFamilyMeshes.Where(providedSet.Contains).OrderBy(name => name, StringComparer.Ordinal).ToArray();
-
-            if (providedFamilyMeshes.Length == 0 || providedFamilyMeshes.Length == expectedFamilyMeshes.Length)
-                continue;
-
-            var missingFamilyMeshes = expectedFamilyMeshes
-                .Except(providedFamilyMeshes, StringComparer.Ordinal)
-                .OrderBy(name => name, StringComparer.Ordinal);
-
-            warnings.Add(
-                $"Replacement target '{targetAlias}' provides only part of LOD family '{family.Key}': " +
-                $"provided {string.Join(", ", providedFamilyMeshes)}; missing {string.Join(", ", missingFamilyMeshes)}. " +
-                "Runtime will use the nearest available replacement within the family for missing LODs.");
-        }
-
-        return warnings;
-    }
-
-    private static Dictionary<string, List<string>> BuildLodFamilies(IReadOnlyList<string> meshNames)
-    {
-        var families = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var meshName in meshNames)
-        {
-            if (!TryParseLodName(meshName, out var baseName, out _))
-                continue;
-
-            if (!families.TryGetValue(baseName, out var family))
-            {
-                family = [];
-                families[baseName] = family;
-            }
-
-            family.Add(meshName);
-        }
-
-        return families;
-    }
-
-    internal static bool TryParseLodName(string meshName, out string baseName, out int lodIndex)
-    {
-        baseName = string.Empty;
-        lodIndex = -1;
-
-        if (string.IsNullOrWhiteSpace(meshName))
-            return false;
-
-        var markerIndex = meshName.LastIndexOf("_LOD", StringComparison.OrdinalIgnoreCase);
-        if (markerIndex <= 0)
-            return false;
-
-        var suffix = meshName[(markerIndex + 4)..];
-        if (!int.TryParse(suffix, out lodIndex))
-            return false;
-
-        baseName = meshName[..markerIndex];
-        return !string.IsNullOrWhiteSpace(baseName);
-    }
-
-    private Task StageRawModelFiles(string userUnityDir, IEnumerable<string> modelFiles)
-    {
-        var stagingDir = Path.Combine(userUnityDir, "Assets", "Jiangyu", "Staging", "Models");
-        ResilientFs.DeleteDirectory(stagingDir);
-        ResilientFs.CreateDirectory(stagingDir);
-
-        var count = 0;
-        foreach (var modelFile in modelFiles)
-        {
-            var destFile = Path.Combine(stagingDir, Path.GetFileName(modelFile));
-            File.Copy(modelFile, destFile, overwrite: true);
-            count++;
-        }
-
-        _log.Info($"  Staged {count} model file(s) at {stagingDir}");
-        return Task.CompletedTask;
-    }
-
-    private async Task<bool> InvokeUnityBuildForModels(string unityEditor, string userUnityDir, string bundleName)
-    {
-        var modRoot = Path.GetFullPath(Path.Combine(userUnityDir, ".."));
-        var logFile = Path.Combine(modRoot, ".jiangyu", "unity_build_models.log");
-        var expectedBundle = Path.Combine(modRoot, ".jiangyu", "unity_build", bundleName);
-
-        _log.Info("  Invoking Unity to build model bundle...");
-
-        var result = await UnityBundleInvoker.InvokeAsync(new UnityBundleInvocation
-        {
-            UnityEditor = unityEditor,
-            ProjectPath = userUnityDir,
-            ExecuteMethod = "Jiangyu.Mod.BuildModelBundles.BuildAll",
-            LogFile = logFile,
-            ExtraArgs = [new("bundleName", bundleName)],
-            // Retry a cold-project run that writes no bundle against the now-warm project.
-            ExpectedOutputPath = expectedBundle,
-            Log = _log,
-        });
-
-        if (!result.Success)
-        {
-            _log.Error($"Unity exited with code {result.ExitCode}");
-            _log.Error($"  Log: {logFile}");
-            _log.Error("");
-            foreach (var line in result.LogTailLines)
-                _log.Error($"  {line}");
-            return false;
-        }
-
-        return true;
-    }
-
-    // Rich failure text for the "Unity exited 0 but wrote no bundle" case. The bare
-    // "did not produce expected bundle" gave the reporter nowhere to look. It names the
-    // expected path, the Unity build log to inspect, and what the build dir actually holds.
-    private static string DescribeMissingBundle(string projectDir, string builtBundle, string unityBuildDir, bool rawGlbPipeline)
-    {
-        var logFile = Path.Combine(projectDir, ".jiangyu", rawGlbPipeline ? "unity_build_mesh.log" : "unity_build_models.log");
-        var present = Directory.Exists(unityBuildDir)
-            ? Directory.GetFiles(unityBuildDir).Select(Path.GetFileName).ToArray()
-            : Array.Empty<string>();
-        var listing = present.Length > 0 ? string.Join(", ", present) : "(none)";
-        return
-            $"Unity build reported success but did not produce the expected bundle.{Environment.NewLine}" +
-            $"  Expected: {builtBundle}{Environment.NewLine}" +
-            $"  Files in {unityBuildDir}: {listing}{Environment.NewLine}" +
-            $"  Unity build log: {logFile}{Environment.NewLine}" +
-            "  A cold Unity project can run its first batchmode invocation as an import/compile pass without executing the build (Jiangyu retries once automatically). If it persists, check the Unity build log above: the usual causes are Unity licence activation not yet completed on this machine, or the wrong Unity Editor version.";
     }
 
     private CompilationResult Fail(string message)

@@ -24,7 +24,7 @@ The category is inferred from the destination field's declared Unity type. The c
 
 ## How textures are imported
 
-A texture whose width and height both divide by four compiles to DXT5 (DXT1 when it has no alpha), the block format the game uses for its own portraits, with a mipmap chain, bilinear filtering and repeat wrapping. Any other size stays uncompressed because block formats cannot encode it, at four times the memory: a 2192×3668 portrait is 10 MB compressed and 43 MB uncompressed. Author textures at dimensions divisible by four. This applies to additions only: a [replacement texture](/assets/replacements/textures) stays uncompressed, because the loader re-encodes it into the game's own texture at runtime and a second lossy pass would compound the first.
+A texture compiles to DXT5 (DXT1 when it has no alpha), the block format the game uses for its own portraits, with a mipmap chain, bilinear filtering and repeat wrapping. That is a quarter of the memory of an uncompressed texture: a 2192×3668 portrait takes 10 MB, not 43 MB. Block formats need a width and height that divide by four, so a texture of any other size is scaled up to the next size that does. Author textures at dimensions divisible by four to keep them pixel for pixel.
 
 Standing portraits use trilinear filtering and a mipmap bias of `-0.5` to retain detail as the UI scales them. Jiangyu selects this automatically for texture additions referenced by `SpeakerTemplate.StandLookLeftImage`, `StandLookRightImage`, or `StandLookRightInactiveImage` in KDL. No preset or filename convention is needed. The setting is baked into the texture and applies wherever it is reused. Standing portraits omit the CPU-readable pixel copy to reduce RAM use. Runtime code can display them normally, but CPU pixel access such as `GetPixels` requires a separate readable copy. Compression, mipmaps and wrapping stay the same.
 
@@ -42,7 +42,7 @@ var texture = speaker.StandLookLeftImage;
 
 Reading `StandLookLeftImage`, `StandLookRightImage` or `StandLookRightInactiveImage` loads its assigned texture when necessary. Writing a property cancels any pending assignment to it. Code that reads all portraits during initialisation loads them at that point, so request artwork when the UI needs it to retain the memory benefit.
 
-Deferral applies to direct KDL `set` assignments of bundled additions to the three standing portrait fields. Portraits on templates used as clone sources stay eager so their children inherit the assigned artwork. Replacement textures and other asset references keep their normal loading behaviour.
+Deferral applies to direct KDL `set` assignments of bundled additions to the three standing portrait fields. Portraits on templates used as clone sources stay eager so their children inherit the assigned artwork. Other asset references keep their normal loading behaviour.
 
 ## Compile-time errors
 

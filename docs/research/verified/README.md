@@ -20,9 +20,7 @@ just the local index for promoted findings.
 
 ## Verified runtime paths
 
-- [Texture2D replacement](texture-replacement.md) — convention-first `Texture2D` replacement via in-place mutation, inherited by every consumer (materials, UGUI, UI Toolkit, caches)
-- [Sprite replacement](sprite-replacement.md) — convention-first `Sprite` replacement for unique-texture-backed sprites; atlas-backed sprites rejected at compile time
-- [AudioClip replacement](audio-replacement.md) — convention-first `AudioClip` replacement via playback-time substitution hooked on `AudioSource` play entry points
+- [Changing loaded assets](changing-loaded-assets.md) — how mod code changes a `Texture2D`, `Sprite` or `AudioClip` no template references: in-place texture mutation, atlas sharing, and where the game plays audio
 - [Event handler field patching](event-handler-field-patching.md) — descent-block authoring + polymorphic-cast applier for editing scalar fields on existing `SkillEventHandlerTemplate` / `PerkEventHandlerTemplate` instances
 - [Conversation cloning](conversation-cloning.md) — runtime injection of cloned `ConversationTemplate`s into live `BaseConversationManager` indexes, including Path-keyed lookup, typed-state refresh, and per-trigger bucket mutation
 - [SoundBank runtime registration](soundbank-runtime-registration.md) — `Stem.SoundManager.RegisterBank` for cloned banks, ordered after patches so `bankId` is final; resolver populated from the asset index, no hardcoded data

@@ -38,7 +38,7 @@ patches apply, would index the clone under the source's `bankId`
 The loader records each SoundBank clone in
 `TemplateCloneApplier._pendingSoundBankRegistrations` during
 `TryApplyScriptableObjectType`. After the patch applier finishes its
-pass, `ReplacementCoordinator.ApplyReplacements` calls
+pass, `ModContentCoordinator.Apply` calls
 `TemplateCloneApplier.RunPostPatchHooks`, which iterates the pending
 list and registers each clone. At that point `bankId` has its final
 value and Stem's index matches the data in the bank.
@@ -124,10 +124,9 @@ references linked deterministically.
 
 - [`audio-bank-routing.md`](audio-bank-routing.md). The
   `Stem.ID{bankId, itemId}` indirection chain.
-- [`audio-replacement.md`](audio-replacement.md). Harmony-prefix
-  mechanism for replacing existing clips by name, which targets a
-  different layer (Unity `AudioSource.Play*`) and does not need
-  Stem registration.
+- [`changing-loaded-assets.md`](changing-loaded-assets.md). The layer
+  below Stem (Unity `AudioSource.Play*`), which needs no
+  registration.
 - [`conversation-cloning.md`](conversation-cloning.md). Runtime
   registration of cloned `ConversationTemplate`s, the consumer of
   this Stem-registration capability.

@@ -1,4 +1,4 @@
-using Jiangyu.Shared.Replacements;
+using Jiangyu.Shared.Assets;
 using Xunit;
 
 namespace Jiangyu.Loader.Tests;
@@ -139,7 +139,6 @@ public sealed class AssetCategoryTests
 
     [Theory]
     [InlineData(AssetCategory.Materials)]
-    [InlineData(AssetCategory.Meshes)]
     [InlineData("unknown")]
     public void AdditionExtensionsForCategory_UnsupportedReturnsEmpty(string category)
     {

@@ -1,6 +1,5 @@
 using System.Text.Json.Serialization;
 using Jiangyu.Shared;
-using Jiangyu.Shared.Bundles;
 
 namespace Jiangyu.Core.Models;
 
@@ -70,24 +69,10 @@ public sealed class ModManifest
     public List<string>? Imports { get; set; }
 
     /// <summary>
-    /// Mesh replacement mappings. Key = target skinned-renderer path under the entity root.
-    /// </summary>
-    [JsonPropertyName("meshes")]
-    public Dictionary<string, MeshManifestEntry>? Meshes { get; set; }
-
-    /// <summary>Names of textures and unique-backed sprites that replace game textures.
-    /// Empty means no texture scans. Null retains name-based matching for manifests
-    /// without compiler-provided replacement metadata.</summary>
-    [JsonPropertyName("textureReplacements")]
-    public List<string>? TextureReplacements { get; set; }
-
-    /// <summary>
     /// Logical names (Unity Object.name) of GameObjects shipped as addition
-    /// prefabs under <c>assets/prefabs/&lt;name&gt;.bundle</c>. The
-    /// loader uses this list to differentiate "bundled GameObject that should
-    /// satisfy <c>asset=</c> lookups" from "bundled GameObject that drives a
-    /// mesh replacement". Convention: each addition bundle's filename stem
-    /// equals the GameObject's Object.name and equals the entry in this list.
+    /// prefabs, stamped by the compiler. The loader files the prefab of a bundle
+    /// on this list under the bundle's filename stem, which is the name an
+    /// <c>asset=</c> reference resolves by.
     /// </summary>
     [JsonPropertyName("additionPrefabs")]
     public List<string>? AdditionPrefabs { get; set; }

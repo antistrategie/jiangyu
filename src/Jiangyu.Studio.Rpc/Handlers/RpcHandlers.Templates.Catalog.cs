@@ -510,7 +510,7 @@ public static partial class RpcHandlers
         // Unity asset leaves (Sprite/Texture2D/AudioClip/Material) patch via
         // an asset reference: a single name string the loader resolves
         // against the mod-bundle catalog or the live game-asset registry.
-        if (Jiangyu.Shared.Replacements.AssetCategory.IsSupported(leafType.Name))
+        if (Jiangyu.Shared.Assets.AssetCategory.IsSupported(leafType.Name))
         {
             return "AssetReference";
         }

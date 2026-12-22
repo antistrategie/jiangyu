@@ -79,10 +79,9 @@ public sealed class AssetEntry
 
 /// <summary>
 /// Sprite-specific metadata grouped under <see cref="AssetEntry.Sprite"/>.
-/// Compile-time atlas detection reads <see cref="BackingTexturePathId"/> +
-/// <see cref="BackingTextureCollection"/> to identify atlases (multiple
-/// sprites sharing one texture) and the rect/rotation fields to drive
-/// per-region compositing.
+/// <see cref="BackingTexturePathId"/> + <see cref="BackingTextureCollection"/>
+/// identify atlases (multiple sprites sharing one texture), and the rect
+/// fields say which region of the atlas is this sprite's.
 /// </summary>
 public sealed class AssetSpriteMetadata
 {
@@ -111,15 +110,6 @@ public sealed class AssetSpriteMetadata
 
     [JsonPropertyName("textureRectHeight")]
     public float? TextureRectHeight { get; set; }
-
-    /// <summary>
-    /// Raw <c>SpritePackingRotation</c> enum value extracted from the
-    /// sprite's <c>SettingsRaw</c> field. Non-zero means the sprite region
-    /// is stored rotated or flipped in the atlas; the compiler applies the
-    /// matching transform before compositing.
-    /// </summary>
-    [JsonPropertyName("packingRotation")]
-    public int? PackingRotation { get; set; }
 }
 
 /// <summary>

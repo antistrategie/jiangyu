@@ -98,7 +98,7 @@ public static partial class RpcHandlers
     // running the pipeline. Scans directly — cheaper than spinning up the full
     // CompilationService just to count files.
     [McpTool("jiangyu_compile_summary",
-        "Get a pre-compile dossier for the current project: mod name, version, author, and counts of model, texture, sprite and audio assets, template files, template patches, and template clones. Requires an open project.")]
+        "Get a pre-compile dossier for the current project: mod name, version, author, and counts of prefabs, texture, sprite and audio assets, template files, template patches, and template clones. Requires an open project.")]
     internal static JsonElement GetCompileSummary(JsonElement? __)
     {
         var projectRoot = RpcContext.ProjectRoot
@@ -124,34 +124,21 @@ public static partial class RpcHandlers
             }
         }
 
-        var replacementsRoot = Path.Combine(projectRoot, "assets", "replacements");
         var templatesRoot = Path.Combine(projectRoot, "templates");
-        var unityPrefabsRoot = Path.Combine(projectRoot, "unity", "Assets", "Prefabs");
 
         var summary = new CompileSummary
         {
             ModName = modName,
             ModVersion = modVersion,
             ModAuthor = modAuthor,
-            // Per-type counts sum the replacement convention
-            // (assets/replacements/<cat>/) and the addition convention
-            // (assets/<cat>/ or assets/additions/<cat>/) so what the modal advertises matches
-            // what the compile pipeline actually bundles. Models rolls in
-            // prefab additions because both are GameObject-shaped 3D content
-            // from the modder's perspective: model replacements (vanilla
-            // mesh swaps) and prefab additions (new entities baked via
-            // BakeHumanoid / dropped under unity/Assets/Prefabs/) share the
-            // same stat tile.
-            Models = CountSubdirs(Path.Combine(replacementsRoot, "models"))
-                + Jiangyu.Shared.Replacements.AdditionPaths.CategoryDirs(projectRoot, "models").Sum(dir => CountSubdirs(dir))
-                + CountMainPrefabs(unityPrefabsRoot)
-                + Jiangyu.Shared.Replacements.AdditionPaths.CategoryDirs(projectRoot, "prefabs").Sum(dir => CountFiles(dir, "*.bundle")),
-            Textures = CountFiles(Path.Combine(replacementsRoot, "textures"))
-                + Jiangyu.Shared.Replacements.AdditionPaths.CategoryDirs(projectRoot, "textures").Sum(dir => CountFilesRecursive(dir)),
-            Sprites = CountFiles(Path.Combine(replacementsRoot, "sprites"))
-                + Jiangyu.Shared.Replacements.AdditionPaths.CategoryDirs(projectRoot, "sprites").Sum(dir => CountFilesRecursive(dir)),
-            Audio = CountFiles(Path.Combine(replacementsRoot, "audio"))
-                + Jiangyu.Shared.Replacements.AdditionPaths.CategoryDirs(projectRoot, "audio").Sum(dir => CountFilesRecursive(dir)),
+            // Assets are read from both addition layouts (assets/<cat>/ and
+            // assets/additions/<cat>/). Prefabs are the ones the compile builds from the
+            // Unity project plus the prebuilt bundles dropped under prefabs/.
+            Prefabs = Jiangyu.Core.Compile.AdditionPrefabStaging.CountUnityBundleSources(projectRoot).Prefabs
+                + Jiangyu.Shared.Assets.AdditionPaths.CategoryDirs(projectRoot, "prefabs").Sum(dir => CountFilesRecursive(dir, "*.bundle")),
+            Textures = Jiangyu.Shared.Assets.AdditionPaths.CategoryDirs(projectRoot, "textures").Sum(dir => CountFilesRecursive(dir)),
+            Sprites = Jiangyu.Shared.Assets.AdditionPaths.CategoryDirs(projectRoot, "sprites").Sum(dir => CountFilesRecursive(dir)),
+            Audio = Jiangyu.Shared.Assets.AdditionPaths.CategoryDirs(projectRoot, "audio").Sum(dir => CountFilesRecursive(dir)),
             TemplateFiles = CountFilesRecursive(templatesRoot, "*.kdl"),
             TemplatePatches = CountKdlNodes(templatesRoot, "patch"),
             TemplateClones = CountKdlNodes(templatesRoot, "clone"),
@@ -160,26 +147,11 @@ public static partial class RpcHandlers
         return JsonSerializer.SerializeToElement(summary);
     }
 
-    private static int CountSubdirs(string dir)
-        => Directory.Exists(dir) ? Directory.EnumerateDirectories(dir).Count() : 0;
-
-    private static int CountFiles(string dir, string searchPattern = "*")
-        => Directory.Exists(dir) ? Directory.EnumerateFiles(dir, searchPattern).Count() : 0;
-
     private static int CountFilesRecursive(string dir, string searchPattern = "*")
         => Directory.Exists(dir)
             ? Directory.EnumerateFiles(dir, searchPattern, SearchOption.AllDirectories)
                 .Where(p => !p.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
                 .Count()
-            : 0;
-
-    // Counts `main.prefab` files anywhere under unityPrefabsRoot — the bake
-    // convention emits unity/Assets/Prefabs/<cat>/<name>/main.prefab per
-    // entity, so this matches the count of prefab bundles Unity will build.
-    // Pre-built `.bundle` escape-hatch additions are counted separately.
-    private static int CountMainPrefabs(string dir)
-        => Directory.Exists(dir)
-            ? Directory.EnumerateFiles(dir, "main.prefab", SearchOption.AllDirectories).Count()
             : 0;
 
     // Heuristic line counter. Good enough for the compile status badge — not
@@ -234,8 +206,8 @@ public sealed class CompileSummary
     [JsonPropertyName("modAuthor")]
     public string? ModAuthor { get; set; }
 
-    [JsonPropertyName("models")]
-    public required int Models { get; set; }
+    [JsonPropertyName("prefabs")]
+    public required int Prefabs { get; set; }
 
     [JsonPropertyName("textures")]
     public required int Textures { get; set; }

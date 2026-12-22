@@ -5,9 +5,8 @@ Logs/
 UserSettings/
 obj/
 
-# Jiangyu compile staging. Audio/, SpriteSources/, SpriteAdditions/ are
-# repopulated from assets/additions/ by GlbMeshBundleCompiler. Generated/
-# is rebuilt by BuildMeshReplacementBundle. None of it is source.
+# Jiangyu compile staging. Audio/ and Sprites/ are repopulated from assets/
+# by the compile and Generated/ is rebuilt by BuildAssets. None of it is source.
 Assets/Jiangyu/Staging/
 
 # Host-game prefab rips. Auto-populated by `jiangyu compile` from the list

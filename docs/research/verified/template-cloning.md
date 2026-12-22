@@ -469,7 +469,7 @@ so both tracks share the authoring UX.
 - Direct-lookup helper:
   `src/Jiangyu.Loader/Templates/TemplateRuntimeAccess.cs:TryGetTemplateById`.
 - Apply ordering: clones run before patches in
-  `src/Jiangyu.Loader/Runtime/ReplacementCoordinator.cs`.
+  `src/Jiangyu.Loader/Runtime/ModContentCoordinator.cs`.
 - Owned-reference deep-copy:
   `src/Jiangyu.Loader/Templates/TemplateCloneApplier.cs:DeepCopyOwnedReferences`
   and `IsOwnedElementType`.

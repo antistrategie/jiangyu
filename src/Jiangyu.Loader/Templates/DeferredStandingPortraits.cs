@@ -2,7 +2,7 @@ using Il2CppInterop.Runtime.InteropTypes;
 using Il2CppMenace.Conversations;
 using Jiangyu.Loader.Bundles;
 using Jiangyu.Loader.Logging;
-using Jiangyu.Shared.Replacements;
+using Jiangyu.Shared.Assets;
 using Jiangyu.Shared.Templates;
 using MelonLoader;
 
@@ -12,7 +12,7 @@ namespace Jiangyu.Loader.Templates;
 /// portrait is requested. See docs/research/verified/standing-portrait-textures.md.</summary>
 internal sealed class DeferredStandingPortraits
 {
-    private readonly BundleReplacementCatalog _bundles;
+    private readonly ModBundleCatalog _bundles;
     private readonly TemplateCloneCatalog _clones;
     private readonly Dictionary<(IntPtr Speaker, string Field), Action> _pending = new();
     private HashSet<string> _cloneSources;
@@ -21,7 +21,7 @@ internal sealed class DeferredStandingPortraits
 
     public bool Enabled { get; private set; }
 
-    public DeferredStandingPortraits(BundleReplacementCatalog bundles, TemplateCloneCatalog clones)
+    public DeferredStandingPortraits(ModBundleCatalog bundles, TemplateCloneCatalog clones)
     {
         _bundles = bundles;
         _clones = clones;
@@ -42,7 +42,7 @@ internal sealed class DeferredStandingPortraits
             return false;
 
         var asset = AssetCategory.ToBundleAssetName(op.Value.Asset.Name);
-        if (!_bundles.Assets.HasTexture(asset) || _bundles.Assets.HasTextureReplacement(asset))
+        if (!_bundles.Assets.HasTexture(asset))
             return false;
 
         // A source must hold its final fields before another template inherits them.

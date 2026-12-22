@@ -168,7 +168,7 @@ Until then, keep it marked as:
 Do not encode unverified claims into:
 
 - production compiler logic
-- runtime replacement assumptions
+- runtime loader assumptions
 - public manifest contracts
 - user-facing documentation phrased as fact
 
@@ -355,7 +355,7 @@ Example:
 
 ```md
 Claim: MENACE soldier shader uses `_Effect_Map` as a real texture slot.
-Source: Live material inspection + runtime texture replacement test.
+Source: Live material inspection + runtime texture swap test.
 Game version: Unity 6 / MENACE current dev target.
 Evidence category: Shader / material claim.
 Validation method: Inspect original material properties, replace only `_Effect_Map`, compare render output.

@@ -11,6 +11,9 @@ belong outside this directory, e.g. `Assets/Prefabs/`, `Assets/Materials/`.
 invokes to build every prefab under `Assets/Prefabs/` into its own
 AssetBundle.
 
+`Editor/BuildAssets.cs` is the batchmode entry that builds the textures,
+sprites and audio under the mod's `assets/` folder into bundles.
+
 `Editor/ImportedPrefabPostProcessor.cs` strips missing-script components from
 prefabs under `Assets/Imported/` so they save without errors.
 

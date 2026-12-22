@@ -45,13 +45,13 @@ public sealed class UnityBuildScriptInvariantTests : IDisposable
     }
 
     [Fact]
-    public void ReplacementBundle_AssignsMembershipOnlyThroughTheExplicitBuildMap()
+    public void AssetPass_AssignsMembershipOnlyThroughTheExplicitBuildMap()
     {
-        var source = File.ReadAllText(Path.Combine(_editorDir, "BuildMeshReplacementBundle.cs"));
+        var source = File.ReadAllText(Path.Combine(_editorDir, "BuildAssets.cs"));
 
         // The prefab pass builds every persistent assetBundleName assignment in the
-        // project, so a staged or generated replacement asset carrying one would fold the
-        // whole replacement set into that pass. Membership must come only from the
+        // project, so a staged or generated asset carrying one would fold the whole
+        // asset set into that pass. Membership must come only from the
         // AssetBundleBuild map handed to BuildAssetBundles.
         Assert.DoesNotContain("assetBundleName = bundleName", source);
         Assert.Contains("assetBundleName = kvp.Key", source);
@@ -59,11 +59,11 @@ public sealed class UnityBuildScriptInvariantTests : IDisposable
     }
 
     [Fact]
-    public void ReplacementBundle_BuildsIncrementallyWithOneForcedRetry()
+    public void AssetPass_BuildsIncrementallyWithOneForcedRetry()
     {
-        var source = File.ReadAllText(Path.Combine(_editorDir, "BuildMeshReplacementBundle.cs"));
+        var source = File.ReadAllText(Path.Combine(_editorDir, "BuildAssets.cs"));
 
-        // Splitting the replacement output only pays when an unchanged group's bundle is
+        // Splitting the asset output only pays when an unchanged group's bundle is
         // not rebuilt, so the first build must trust Unity's per-bundle hashing and the
         // forced rebuild must exist only as the verified-gap recovery.
         var firstBuild = source.IndexOf("BuildPipeline.BuildAssetBundles", StringComparison.Ordinal);
@@ -86,9 +86,9 @@ public sealed class UnityBuildScriptInvariantTests : IDisposable
     }
 
     [Fact]
-    public void ReplacementBundle_NeverWipesTheGeneratedTree()
+    public void AssetPass_NeverWipesTheGeneratedTree()
     {
-        var source = File.ReadAllText(Path.Combine(_editorDir, "BuildMeshReplacementBundle.cs"));
+        var source = File.ReadAllText(Path.Combine(_editorDir, "BuildAssets.cs"));
 
         // A wholesale wipe of Generated/ regenerates every asset's GUID, which makes
         // every planned bundle hash as changed and rebuild. Stale assets go through
@@ -99,9 +99,9 @@ public sealed class UnityBuildScriptInvariantTests : IDisposable
     }
 
     [Fact]
-    public void ReplacementBundle_DoesNotForceReimportSettledSprites()
+    public void AssetPass_DoesNotForceReimportSettledSprites()
     {
-        var source = File.ReadAllText(Path.Combine(_editorDir, "BuildMeshReplacementBundle.cs"));
+        var source = File.ReadAllText(Path.Combine(_editorDir, "BuildAssets.cs"));
 
         // Staged sprites persist across builds with their metas, so an unconditional
         // SaveAndReimport would re-import every one of them on every build. The importer

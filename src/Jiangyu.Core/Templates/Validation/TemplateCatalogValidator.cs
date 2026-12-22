@@ -1,7 +1,7 @@
 using System.Reflection;
 using Jiangyu.Core.Abstractions;
 using Jiangyu.Core.Code;
-using Jiangyu.Shared.Replacements;
+using Jiangyu.Shared.Assets;
 using Jiangyu.Shared.Templates;
 
 namespace Jiangyu.Core.Templates;

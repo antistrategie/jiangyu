@@ -36,8 +36,6 @@ patch "ItemDefinition" "pen" {
 
 To change an asset no template references (interface sprites, environment textures, music), use [mod code](/sdk/).
 
-[Replacements](/assets/replacements/), which swap a vanilla asset everywhere by name, are deprecated.
-
 ## Template operations
 
 Templates take five **operations** on a field:

@@ -7,8 +7,8 @@ namespace Jiangyu.Core.Compile;
 /// <summary>
 /// Per-phase build records from the last successful compile, persisted in
 /// <c>.jiangyu/build-state.json</c> (local build cache, uncommitted). Each phase stores an
-/// input fingerprint and an optional cached payload (e.g. mesh metadata the Unity pass would
-/// otherwise have to re-derive). Incremental compilation skips a phase whose recorded
+/// input fingerprint and an optional cached payload (the names of the bundles the
+/// phase built). Incremental compilation skips a phase whose recorded
 /// fingerprint matches its current inputs and whose outputs are still present. A fresh clone,
 /// or a missing/corrupt/old-format file, degrades to a safe full rebuild.
 /// </summary>

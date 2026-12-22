@@ -99,7 +99,7 @@ internal sealed class TemplateCloneApplier
 
     /// <summary>Runs the post-patch registration steps for type-specific
     /// runtime indexes that the clone applier itself can't populate at
-    /// clone time. Called from <see cref="Runtime.ReplacementCoordinator"/>
+    /// clone time. Called from <see cref="Runtime.ModContentCoordinator"/>
     /// after <c>_templatePatchApplier.TryApply</c> finishes, so any patches
     /// the modder applied (in particular SoundBank.bankId rewrites) have
     /// already landed. <paramref name="changed"/> scopes the conversation refresh to the

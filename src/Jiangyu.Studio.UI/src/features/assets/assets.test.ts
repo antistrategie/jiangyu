@@ -69,14 +69,12 @@ describe("isSprite", () => {
       spriteTextureRectY: 20,
       spriteTextureRectWidth: 64,
       spriteTextureRectHeight: 32,
-      spritePackingRotation: 0,
     };
     if (isSprite(s)) {
       expect(s.spriteTextureRectWidth).toBe(64);
       expect(s.spriteTextureRectHeight).toBe(32);
       expect(s.spriteTextureRectX).toBe(10);
       expect(s.spriteTextureRectY).toBe(20);
-      expect(s.spritePackingRotation).toBe(0);
     }
   });
 });

@@ -65,17 +65,7 @@ export default defineConfig({
         text: "How-to guides",
         items: [
           {
-            text: "Replace an asset (deprecated)",
-            items: [
-              { text: "Overview", link: "/assets/replacements/" },
-              { text: "Textures", link: "/assets/replacements/textures" },
-              { text: "Sprites", link: "/assets/replacements/sprites" },
-              { text: "Audio", link: "/assets/replacements/audio" },
-              { text: "Models", link: "/assets/replacements/models" },
-            ],
-          },
-          {
-            text: "Add an asset",
+            text: "Add or change an asset",
             items: [
               { text: "Overview", link: "/assets/additions/" },
               { text: "Sprites", link: "/assets/additions/sprites" },

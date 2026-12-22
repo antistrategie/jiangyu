@@ -29,7 +29,7 @@ Compile bootstraps two preconditions on first run so the modder doesn't need to 
 
 Game data is loaded once and reused for both steps. Compile also verifies that every `Imported/<X>/` GUID referenced from authored content has `X` listed in `imports`, and fails with the unlisted names if not.
 
-Compile is **incremental**: the `compiled/` tree is reassembled every run, but the slow Unity batchmode (prefab and texture/sprite/mesh bundling, the bulk of compile time) is skipped when the mod's inputs (`unity/` and `assets/`) are unchanged since the last successful compile. Input fingerprints and the cached bundle metadata are tracked in `.jiangyu/build-state.json`; pass `--clean` to force a full rebuild and ignore the cache.
+Compile is **incremental**: the `compiled/` tree is reassembled every run, but the slow Unity batchmode (prefab, texture, sprite and audio bundling, the bulk of compile time) is skipped when the mod's inputs (`unity/` and `assets/`) are unchanged since the last successful compile. Input fingerprints and the cached bundle metadata are tracked in `.jiangyu/build-state.json`; pass `--clean` to force a full rebuild and ignore the cache.
 
 Pass `--release` for a build you intend to ship: it excludes dev-only `*.Dev.cs` sources (see [dev verbs](/sdk/dev-verbs)) from the code DLL. A plain `compile` keeps them in for local testing.
 
@@ -56,7 +56,7 @@ Equivalent to Studio's "Deploy Mod" palette command.
 
 ### `jiangyu unity sync`
 
-Refreshes the per-mod [Unity project](/unity-project) at `unity/`, which `jiangyu init` already scaffolds. Idempotent: re-running rewrites the Jiangyu-managed files under `unity/Assets/Jiangyu/` and `.gitignore`, recreates `unity/` if it is missing, and preserves your own assets and packages.
+Refreshes the per-mod [Unity project](/unity-project) at `unity/`, which `jiangyu init` already scaffolds. Idempotent: re-running rewrites the Jiangyu-managed files under `unity/Assets/Jiangyu/` and `.gitignore`, deletes Jiangyu editor scripts this version does not use, recreates `unity/` if it is missing, and preserves your own assets and packages.
 
 Run it after a Jiangyu update. `jiangyu compile` builds `unity/` automatically when it has prefabs or UXML, so day to day you rarely need this.
 
@@ -119,7 +119,7 @@ Common options:
 
 ### `jiangyu assets inspect <subcommand>`
 
-Power-user inspection tools. Useful when you're debugging a replacement that compiles but doesn't behave as expected.
+Power-user inspection tools. Useful when you're debugging a prefab that compiles but doesn't behave as expected.
 
 | Subcommand                        | Purpose                                                   |
 | --------------------------------- | --------------------------------------------------------- |

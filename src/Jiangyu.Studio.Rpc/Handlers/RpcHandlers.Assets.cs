@@ -241,7 +241,7 @@ public static partial class RpcHandlers
         string? category;
         try
         {
-            category = Jiangyu.Shared.Replacements.AssetCategory.ForClassName(unityType);
+            category = Jiangyu.Shared.Assets.AssetCategory.ForClassName(unityType);
         }
         catch (NotSupportedException)
         {
@@ -259,8 +259,8 @@ public static partial class RpcHandlers
         // Files under assets/<category>/ or assets/additions/<category>/.
         // For prefabs these are the pre-built bundles shipped by hand (the
         // escape hatch). For non-prefab categories this is the only source.
-        var extensions = Jiangyu.Shared.Replacements.AssetCategory.AdditionExtensionsForCategory(category);
-        foreach (var categoryRoot in Jiangyu.Shared.Replacements.AdditionPaths.CategoryDirs(root, category))
+        var extensions = Jiangyu.Shared.Assets.AssetCategory.AdditionExtensionsForCategory(category);
+        foreach (var categoryRoot in Jiangyu.Shared.Assets.AdditionPaths.CategoryDirs(root, category))
         {
             if (!Directory.Exists(categoryRoot) || extensions.Count == 0)
                 continue;
@@ -269,7 +269,7 @@ public static partial class RpcHandlers
                 var ext = Path.GetExtension(file);
                 if (!extensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
                     continue;
-                var name = Jiangyu.Shared.Replacements.AssetCategory.LogicalAdditionName(categoryRoot, file);
+                var name = Jiangyu.Shared.Assets.AssetCategory.LogicalAdditionName(categoryRoot, file);
                 if (!seen.Add(name)) continue;
                 var relativeFile = Path.GetRelativePath(root, file).Replace('\\', '/');
                 results.Add(new ProjectAdditionEntry { Name = name, File = relativeFile });
@@ -281,14 +281,14 @@ public static partial class RpcHandlers
         // should treat them as available additions even before compile has
         // run. Same logical-name scheme as the bundles (<subdir>/<stem>),
         // so KDL `asset="Voymastina/main"` matches both views.
-        if (category == Jiangyu.Shared.Replacements.AssetCategory.Prefabs)
+        if (category == Jiangyu.Shared.Assets.AssetCategory.Prefabs)
         {
             var unityPrefabsRoot = Path.Combine(root, "unity", "Assets", "Prefabs");
             if (Directory.Exists(unityPrefabsRoot))
             {
                 foreach (var file in Directory.EnumerateFiles(unityPrefabsRoot, "*.prefab", SearchOption.AllDirectories))
                 {
-                    var name = Jiangyu.Shared.Replacements.AssetCategory.LogicalAdditionName(unityPrefabsRoot, file);
+                    var name = Jiangyu.Shared.Assets.AssetCategory.LogicalAdditionName(unityPrefabsRoot, file);
                     if (!seen.Add(name)) continue;
                     var relativeFile = Path.GetRelativePath(root, file).Replace('\\', '/');
                     results.Add(new ProjectAdditionEntry { Name = name, File = relativeFile });

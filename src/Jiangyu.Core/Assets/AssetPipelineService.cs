@@ -277,9 +277,9 @@ public sealed class AssetPipelineService(string gameDataPath, string cachePath, 
     }
 
     // JIANGYU-CONTRACT: PrefabHierarchyObject is the preferred modder-facing model target.
-    // Both compile-time target resolution and CLI model export collapse a PHO to the single
-    // same-named GameObject via the asset index, then work against that GameObject. Valid for
-    // the current proven export/replacement path; ambiguity is a hard error rather than a guess.
+    // CLI model export collapses a PHO to the single same-named GameObject via the asset
+    // index, then works against that GameObject. Valid for the current proven export path;
+    // ambiguity is a hard error rather than a guess.
     /// <summary>
     /// If <paramref name="target"/> is a PrefabHierarchyObject, returns the single
     /// same-named GameObject from <paramref name="index"/> that backs it. Otherwise returns
@@ -373,12 +373,6 @@ public sealed class AssetPipelineService(string gameDataPath, string cachePath, 
         => ExportService().ExportTexture(assetName, outputFilePath, collection, pathId);
 
     /// <summary>
-    /// Loads the indexed Texture2D asset and decodes it to RGBA32 pixel data.
-    /// </summary>
-    public (int Width, int Height, byte[] Rgba)? LoadTexture2dRgba(string assetName, string collection, long pathId)
-        => ExportService().LoadTexture2dRgba(assetName, collection, pathId);
-
-    /// <summary>
     /// Decodes the indexed Sprite asset to a PNG at <paramref name="outputFilePath"/>.
     /// </summary>
     public bool ExportSprite(string assetName, string outputFilePath, string collection, long pathId)
@@ -470,7 +464,6 @@ public sealed class AssetPipelineService(string gameDataPath, string cachePath, 
             meta.TextureRectY = rect.Y;
             meta.TextureRectWidth = rect.Width;
             meta.TextureRectHeight = rect.Height;
-            meta.PackingRotation = (int)(atlasData.SettingsRaw >> 2 & 0xF);
         }
         else
         {
@@ -480,7 +473,6 @@ public sealed class AssetPipelineService(string gameDataPath, string cachePath, 
             meta.TextureRectY = rect.Y;
             meta.TextureRectWidth = rect.Width;
             meta.TextureRectHeight = rect.Height;
-            meta.PackingRotation = (int)(rd.SettingsRaw >> 2 & 0xF);
         }
     }
 

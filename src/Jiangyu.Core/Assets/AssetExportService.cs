@@ -55,26 +55,6 @@ public sealed class AssetExportService(string gameDataPath, AssetIndex? index, I
         });
     }
 
-    /// <summary>
-    /// Loads the indexed Texture2D asset and decodes it to RGBA32 pixel data.
-    /// Used by compile-time atlas compositing to obtain the original atlas image.
-    /// </summary>
-    public (int Width, int Height, byte[] Rgba)? LoadTexture2dRgba(string assetName, string collection, long pathId)
-    {
-        (int Width, int Height, byte[] Rgba)? result = null;
-        ExportAssetFromIndexed<ITexture2D>(assetName, collection, pathId, "Texture2D", (texture) =>
-        {
-            if (!TextureConverter.TryConvertToBitmap(texture, out DirectBitmap bitmap) || bitmap.IsEmpty)
-            {
-                _log.Error($"Failed to decode Texture2D '{texture.Name}'.");
-                return false;
-            }
-            result = (bitmap.Width, bitmap.Height, bitmap.ToRgba32());
-            return true;
-        });
-        return result;
-    }
-
     public bool ExportSprite(string assetName, string outputFilePath, string collection, long pathId)
     {
         return ExportAssetFromIndexed<ISprite>(assetName, collection, pathId, "Sprite", (sprite) =>

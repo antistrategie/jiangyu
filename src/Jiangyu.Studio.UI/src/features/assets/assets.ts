@@ -28,7 +28,6 @@ export interface SpriteAsset extends AssetEntryBase {
   readonly spriteTextureRectY?: number | null;
   readonly spriteTextureRectWidth?: number | null;
   readonly spriteTextureRectHeight?: number | null;
-  readonly spritePackingRotation?: number | null;
 }
 
 /**

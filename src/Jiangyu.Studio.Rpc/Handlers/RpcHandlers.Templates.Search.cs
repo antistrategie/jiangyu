@@ -234,7 +234,7 @@ public static partial class RpcHandlers
                     IsCollection = TemplateTypeCatalog.GetElementType(m.MemberType) != null ? true : null,
                     IsScalar = TemplateTypeCatalog.IsScalar(m.MemberType) ? true : null,
                     IsTemplateReference = TemplateTypeCatalog.IsTemplateReferenceTarget(m.MemberType) ? true : null,
-                    IsAssetReference = Jiangyu.Shared.Replacements.AssetCategory.IsSupported(m.MemberType.Name) ? true : null,
+                    IsAssetReference = Jiangyu.Shared.Assets.AssetCategory.IsSupported(m.MemberType.Name) ? true : null,
                     PatchScalarKind = ComputeMemberPatchScalarKind(catalog, m),
                     ElementTypeName = ComputeElementTypeName(catalog, m),
                     EnumTypeName = ComputeEnumTypeName(catalog, m),

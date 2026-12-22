@@ -64,7 +64,7 @@ public static partial class RpcHandlers
 
     /// <summary>Inspect the running game's current scene over the bridge. Throws when not connected.</summary>
     [McpTool("jiangyu_inspect_scene",
-        "Inspect the running game's current scene over the live bridge: every SpriteRenderer, UI Image, SpriteAsset, TextureAsset, SkinnedMeshRenderer, AudioSource and AudioClip live right now, each with its GameObject path. Answers 'what is actually live right now?' when a replacement or template patch is not landing.",
+        "Inspect the running game's current scene over the live bridge: every SpriteRenderer, UI Image, SpriteAsset, TextureAsset, SkinnedMeshRenderer, AudioSource and AudioClip live right now, each with its GameObject path. Answers 'what is actually live right now?' when a template patch or an added asset is not landing.",
         RequiresBridge = true)]
     internal static JsonElement BridgeInspectScene(JsonElement? __) => Bridge.Request(BridgeMethods.Command, new { name = "scene" });
 

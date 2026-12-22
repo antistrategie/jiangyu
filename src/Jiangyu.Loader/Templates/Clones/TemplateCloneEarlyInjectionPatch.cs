@@ -56,8 +56,8 @@ internal sealed class TemplateCloneEarlyInjectionPatch : IHarmonyPatchModule
 
     /// <summary>The late template pass, run as the last prefix on every entry point this
     /// patch hooks, after every other mod's prefix on the same method. An id another loader
-    /// registered since Jiangyu's last replacement pass is patched here, before the campaign
-    /// is built or the save is read. Set by the replacement coordinator.</summary>
+    /// registered since Jiangyu's last pass is patched here, before the campaign is built or
+    /// the save is read. Set by the content coordinator.</summary>
     public static Action<MelonLogger.Instance, string> LatePass { get; set; }
 
     public TemplateCloneEarlyInjectionPatch(TemplateCloneApplier templateCloneApplier, TemplatePatchCatalog patches, TemplatePassHold hold)

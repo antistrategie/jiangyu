@@ -17,7 +17,7 @@ export interface CompileSummary {
   readonly modName: string | null;
   readonly modVersion: string | null;
   readonly modAuthor: string | null;
-  readonly models: number;
+  readonly prefabs: number;
   readonly textures: number;
   readonly sprites: number;
   readonly audio: number;

@@ -1,5 +1,5 @@
 using Jiangyu.Core.Templates;
-using Jiangyu.Shared.Replacements;
+using Jiangyu.Shared.Assets;
 using Xunit;
 
 namespace Jiangyu.Core.Tests.Templates;
@@ -55,16 +55,6 @@ public sealed class AssetAdditionsCatalogTests : IDisposable
         var catalog = new FileSystemAssetAdditionsCatalog(AdditionPaths.Roots(ProjectDir));
 
         Assert.Contains($"{AssetCategory.Sprites}/icon", catalog.ConflictingNames);
-    }
-
-    [Fact]
-    public void ReplacementFiles_AreNotIndexedAsAdditions()
-    {
-        Write(Path.Combine("replacements", AssetCategory.Sprites, "UICheckMark.png"));
-
-        var catalog = new FileSystemAssetAdditionsCatalog(AdditionPaths.Roots(ProjectDir));
-
-        Assert.False(catalog.Contains(AssetCategory.Sprites, "UICheckMark"));
     }
 
     // A project directory whose assets/ folder is the fixture's temp root.

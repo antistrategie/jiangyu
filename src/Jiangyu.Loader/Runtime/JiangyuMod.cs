@@ -18,14 +18,15 @@ using MelonLoader.Utils;
 namespace Jiangyu.Loader.Runtime;
 
 // MelonLoader entry point. Owns the loader's subsystems and forwards the MelonLoader
-// lifecycle (init, scene load) to each. The loader runs no per-frame OnUpdate: replacement
-// application, UI re-injection, and hook attachment are event-driven (Harmony postfixes on
-// the game's own methods), and dev inspection is served on demand over the Studio bridge.
+// lifecycle (init, scene load) to each. The loader runs no per-frame OnUpdate: content is
+// applied on scene load and a short poll after it, UI re-injection and hook attachment are
+// event-driven (Harmony postfixes on the game's own methods), and dev inspection is served on
+// demand over the Studio bridge.
 // This class wires and sequences them.
 public class JiangyuMod : MelonMod, IDevServicesContext
 {
-    private readonly ReplacementCoordinator _replacementCoordinator = new();
-    private readonly ReplacementScheduler _replacement;
+    private readonly ModContentCoordinator _modContent = new();
+    private readonly ModContentScheduler _contentScheduler;
     private string _currentScene;
     private int _currentBuildIndex;
     private IDevServices _dev;
@@ -34,9 +35,9 @@ public class JiangyuMod : MelonMod, IDevServicesContext
     private TacticalHookPublisher _tacticalHooks;
     private StrategyHookPublisher _strategyHooks;
 
-    // A field initialiser cannot reference _replacementCoordinator, so wire the scheduler
+    // A field initialiser cannot reference _modContent, so wire the scheduler
     // here. MelonLoader constructs the mod through this parameterless constructor.
-    public JiangyuMod() => _replacement = new ReplacementScheduler(_replacementCoordinator);
+    public JiangyuMod() => _contentScheduler = new ModContentScheduler(_modContent);
 
     public override void OnInitializeMelon()
     {
@@ -49,7 +50,7 @@ public class JiangyuMod : MelonMod, IDevServicesContext
         var modsDir = Path.Combine(MelonEnvironment.MelonBaseDirectory, "Mods");
         BundleLoadSummary loadSummary;
         using (StartupTimings.Measure("bundle discovery and mounting"))
-            loadSummary = _replacementCoordinator.LoadBundles(modsDir, LoggerInstance);
+            loadSummary = _modContent.LoadBundles(modsDir, LoggerInstance);
 
         LoggerInstance.Msg(
             $"Resolved {loadSummary.LoadableModCount} loadable mod(s), skipped {loadSummary.BlockedModCount} blocked mod(s), loaded {loadSummary.LoadedBundleCount} bundle(s).");
@@ -58,7 +59,7 @@ public class JiangyuMod : MelonMod, IDevServicesContext
         // The stamps come off the plan, which parsed each manifest during discovery, so no
         // jiangyu.json is read twice. A gate names the mod by its id, which is what the rest
         // of the loader calls it. The bundle loader has already logged the folder it is in.
-        var mods = _replacementCoordinator.LoadableMods;
+        var mods = _modContent.LoadableMods;
         GameVersionGate.Check(
             UnityEngine.Application.unityVersion,
             VersionStamps(mods, mod => mod.CompiledForUnity),
@@ -68,11 +69,11 @@ public class JiangyuMod : MelonMod, IDevServicesContext
             VersionStamps(mods, mod => mod.CompiledForJiangyu),
             LoggerInstance.Warning);
 
-        _replacementCoordinator.InstallHarmonyPatches(HarmonyInstance, LoggerInstance);
+        _modContent.InstallHarmonyPatches(HarmonyInstance, LoggerInstance);
 
         using (StartupTimings.Measure("code initialisation"))
             InitialiseCodeMods(modsDir, mods);
-        _replacementCoordinator.LoadReport.Write(mods, LoggerInstance);
+        _modContent.LoadReport.Write(mods, LoggerInstance);
 
         // The dev surface (Studio bridge + probes) is merged into the dev loader DLL
         // only. The user loader DLL has no implementation to discover, so this is a
@@ -152,7 +153,7 @@ public class JiangyuMod : MelonMod, IDevServicesContext
 
             _modHost = new ModHost(hostLog, LoaderModContext.Factory(
                 hostLog, _hookBus, modsDir,
-                assetsProvider: modId => _replacementCoordinator.AssetsFor(modId, hostLog),
+                assetsProvider: modId => _modContent.AssetsFor(modId, hostLog),
                 coroutineStart: MelonCoroutines.Start,
                 coroutineStop: MelonCoroutines.Stop,
                 patchingEnabled: true,
@@ -164,7 +165,7 @@ public class JiangyuMod : MelonMod, IDevServicesContext
             TacticalManagerStartPatch.Publisher = _tacticalHooks;
             StrategyAttachPatch.Publisher = _strategyHooks;
             ModStatePersistencePatch.Store = new ModStateStore(_modHost, hostLog);
-            _replacementCoordinator.TemplatesApplied = () => _modHost.TemplatesApplied();
+            _modContent.TemplatesApplied = () => _modHost.TemplatesApplied();
 
             foreach (var mod in mods)
             {
@@ -173,7 +174,7 @@ public class JiangyuMod : MelonMod, IDevServicesContext
                     continue;
 
                 var modId = mod.Name;
-                var counts = _replacementCoordinator.LoadReport.For(modId);
+                var counts = _modContent.LoadReport.For(modId);
                 // Load every code DLL first, then register the mod's systems together, so
                 // [DependsOn] orders across a multi-DLL mod rather than within one DLL.
                 var assemblies = new List<Assembly>();
@@ -216,7 +217,7 @@ public class JiangyuMod : MelonMod, IDevServicesContext
                 var modId = _modHost.ModIdForAssembly(assembly);
                 if (string.IsNullOrEmpty(modId))
                     return null;
-                return _replacementCoordinator.AssetsFor(modId, hostLog)
+                return _modContent.AssetsFor(modId, hostLog)
                     ?.Load<UnityEngine.UIElements.VisualTreeAsset>(name);
             });
 
@@ -231,7 +232,7 @@ public class JiangyuMod : MelonMod, IDevServicesContext
 
             // Systems register their patches from init, so the count is read once that has run.
             foreach (var mod in mods)
-                _replacementCoordinator.LoadReport.For(mod.Name).Patches = ModPatchCoordinator.CountForMod(mod.Name);
+                _modContent.LoadReport.For(mod.Name).Patches = ModPatchCoordinator.CountForMod(mod.Name);
         }
         catch (Exception ex)
         {
@@ -260,7 +261,7 @@ public class JiangyuMod : MelonMod, IDevServicesContext
         DevFlags.Refresh();
         LoaderDebug.SyncSdkLog();
 
-        _replacement.Reset();
+        _contentScheduler.Reset();
         _tacticalHooks?.Reset();
         _dev?.OnSceneLoaded();
 
@@ -271,7 +272,7 @@ public class JiangyuMod : MelonMod, IDevServicesContext
         // A game string a mod replaced from another thread is written on the main thread here.
         Localisation.GameTextReplacer.WritePending();
 
-        _replacement.Apply(LoggerInstance);
-        MelonCoroutines.Start(_replacement.FollowUpPoll(LoggerInstance));
+        _contentScheduler.Apply(LoggerInstance);
+        MelonCoroutines.Start(_contentScheduler.FollowUpPoll(LoggerInstance));
     }
 }

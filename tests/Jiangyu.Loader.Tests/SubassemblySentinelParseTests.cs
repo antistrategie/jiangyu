@@ -1,4 +1,4 @@
-using Jiangyu.Loader.Replacements;
+using Jiangyu.Loader.Prefabs;
 using Xunit;
 
 namespace Jiangyu.Loader.Tests;

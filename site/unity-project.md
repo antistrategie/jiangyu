@@ -1,6 +1,6 @@
 # The Unity project
 
-Some content ships as Unity AssetBundles rather than as KDL or replacement files: [prefab additions](/assets/additions/prefabs) (new models) and [Game UI](/sdk/ui) (screens in UXML). Jiangyu scaffolds a per-mod Unity project under `<mod>/unity/` where these live, separate from the `code/` C# project, and `jiangyu compile` invokes Unity in batchmode to build them into AssetBundles automatically.
+Some content ships as Unity AssetBundles rather than as KDL or asset files: [prefab additions](/assets/additions/prefabs) (new models) and [Game UI](/sdk/ui) (screens in UXML). Jiangyu scaffolds a per-mod Unity project under `<mod>/unity/` where these live, separate from the `code/` C# project, and `jiangyu compile` invokes Unity in batchmode to build them into AssetBundles automatically.
 
 Prefabs are authored in the Unity Editor. UXML and USS are plain text you can write by hand or lay out in Unity's UI Builder, and either way they live under `unity/Assets/UI/` and build the same way. `jiangyu init` scaffolds the project for every mod, but it stays dormant: an empty `unity/` builds no bundles, so re-skins, template edits, and code-only mods can leave it alone.
 

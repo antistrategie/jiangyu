@@ -2,7 +2,7 @@ using Jiangyu.Core.Abstractions;
 using Jiangyu.Core.Models;
 using Jiangyu.Core.Templates;
 using Jiangyu.Core.Tests.Templates.Fixtures.Gameplay;
-using Jiangyu.Shared.Replacements;
+using Jiangyu.Shared.Assets;
 using Jiangyu.Shared.Templates;
 using static Jiangyu.Core.Tests.Templates.CompiledTemplateTestHelpers;
 

@@ -95,5 +95,4 @@ The loader's `TemplatePatchApplier` resolves the bank by Unity object name via `
 ## See also
 
 - [Audio additions](/assets/additions/audio): the modder-facing how-to.
-- [Audio replacements](/assets/replacements/audio): name-based `AudioClip` substitution for changing the *bytes* of an existing clip everywhere it plays.
-- [Audio replacement architecture](audio-replacement.md): the Harmony-prefix mechanism that powers replacements.
+- [Changing loaded assets](changing-loaded-assets.md): the `AudioSource` entry point every clip plays through, for mod code that changes a clip no bank reaches.

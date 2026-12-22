@@ -390,7 +390,7 @@ public sealed class ModelExportService(string gameDataPath, IProgressSink progre
         }
 
         // Strip internal sourceMaterial identity from output — it's pipeline-internal,
-        // not useful for modders or the compiler reading the final .gltf
+        // not useful for modders reading the final .gltf
         foreach (var mat in model.LogicalMaterials)
         {
             if (mat.Extras is JsonObject matExtras &&

@@ -31,8 +31,7 @@ public sealed class UnityProjectScaffolder
     private static readonly IReadOnlyList<(string TemplateLogicalPath, string[] DestRelativeParts)> OverwriteManagedTemplates = new[]
     {
         ("UnityProject/Assets/Jiangyu/Editor/BuildBundles.cs", new[] { "Assets", "Jiangyu", "Editor", "BuildBundles.cs" }),
-        ("UnityProject/Assets/Jiangyu/Editor/BuildModelBundles.cs", new[] { "Assets", "Jiangyu", "Editor", "BuildModelBundles.cs" }),
-        ("UnityProject/Assets/Jiangyu/Editor/BuildMeshReplacementBundle.cs", new[] { "Assets", "Jiangyu", "Editor", "BuildMeshReplacementBundle.cs" }),
+        ("UnityProject/Assets/Jiangyu/Editor/BuildAssets.cs", new[] { "Assets", "Jiangyu", "Editor", "BuildAssets.cs" }),
         ("UnityProject/Assets/Jiangyu/Editor/ImportedPrefabPostProcessor.cs", new[] { "Assets", "Jiangyu", "Editor", "ImportedPrefabPostProcessor.cs" }),
         ("UnityProject/Assets/Jiangyu/Editor/BakeHumanoid.cs", new[] { "Assets", "Jiangyu", "Editor", "BakeHumanoid.cs" }),
         ("UnityProject/Assets/Jiangyu/Editor/BakeWeapon.cs", new[] { "Assets", "Jiangyu", "Editor", "BakeWeapon.cs" }),
@@ -40,6 +39,11 @@ public sealed class UnityProjectScaffolder
         ("UnityProject/Assets/Jiangyu/README.md", new[] { "Assets", "Jiangyu", "README.md" }),
         ("UnityProject/.gitignore", new[] { ".gitignore" }),
     };
+
+    // Managed scripts a project may still hold that this Jiangyu version does not ship. They
+    // compile in the same assembly as the shipped ones, so a leftover would break the whole
+    // Unity project as soon as a helper it calls changes.
+    private static readonly string[] RetiredEditorScripts = { "BuildMeshReplacementBundle.cs", "BuildModelBundles.cs" };
 
     private readonly ILogSink _log;
 
@@ -73,6 +77,8 @@ public sealed class UnityProjectScaffolder
                 result);
         }
 
+        RemoveRetiredEditorScripts(unityDir);
+
         // Modder-extensible: seed only if missing.
         WriteFromTemplateIfMissing(
             unityDir,
@@ -97,7 +103,8 @@ public sealed class UnityProjectScaffolder
     /// <summary>
     /// Returns absolute paths of Jiangyu-managed files under <c>unity/</c>
     /// whose contents differ from their embedded templates in this Jiangyu
-    /// version. Missing files count as drift. Empty when <c>unity/</c> is absent.
+    /// version. Missing files and leftover retired scripts count as drift.
+    /// Empty when <c>unity/</c> is absent.
     /// </summary>
     public IReadOnlyList<string> FindDriftedManagedFiles(string projectRoot)
         => FindDrifted(projectRoot, entry => true);
@@ -114,7 +121,7 @@ public sealed class UnityProjectScaffolder
 
     /// <summary>
     /// Rewrites the drifted managed editor scripts from this Jiangyu version's
-    /// embedded templates, returning how many were refreshed.
+    /// embedded templates and deletes retired ones, returning how many changed.
     /// </summary>
     public int RefreshDriftedEditorScripts(string projectRoot)
     {
@@ -123,7 +130,7 @@ public sealed class UnityProjectScaffolder
         var unityDir = Path.Combine(projectRoot, "unity");
         if (!Directory.Exists(unityDir))
             return 0;
-        var refreshed = 0;
+        var refreshed = RemoveRetiredEditorScripts(unityDir);
         foreach (var (templatePath, destParts) in OverwriteManagedTemplates)
         {
             if (!IsEditorScript(destParts))
@@ -137,6 +144,23 @@ public sealed class UnityProjectScaffolder
             refreshed++;
         }
         return refreshed;
+    }
+
+    private static IEnumerable<string> FindRetiredEditorScripts(string unityDir)
+        => RetiredEditorScripts
+            .Select(name => Path.Combine(unityDir, "Assets", "Jiangyu", "Editor", name))
+            .Where(File.Exists);
+
+    private int RemoveRetiredEditorScripts(string unityDir)
+    {
+        var retired = FindRetiredEditorScripts(unityDir).ToList();
+        foreach (var path in retired)
+        {
+            File.Delete(path);
+            File.Delete($"{path}.meta");
+            _log.Info($"Removed {Path.GetRelativePath(unityDir, path)}, which this Jiangyu version does not use.");
+        }
+        return retired.Count;
     }
 
     private static bool IsEditorScript(string[] destParts)
@@ -171,6 +195,7 @@ public sealed class UnityProjectScaffolder
             if (!string.Equals(expected, actual, StringComparison.Ordinal))
                 drifted.Add(destPath);
         }
+        drifted.AddRange(FindRetiredEditorScripts(unityDir));
         return drifted;
     }
 

@@ -6,12 +6,10 @@ namespace Jiangyu.Loader.Templates;
 
 // JIANGYU-CONTRACT: Asset references inside template patches and clones
 // resolve in two phases at apply time:
-//   (1) the loaded mod-bundle catalog (BundleReplacementCatalog): additions
-//       packed under assets/<category>/ and replacement files under
-//       assets/replacements/<category>/ both land in this dictionary keyed by
-//       the Unity Object's name. Bundle entries win because a modder shipping
-//       an asset with a name colliding with a vanilla asset is expressing
-//       explicit intent to use theirs.
+//   (1) the loaded mod-bundle catalog (ModBundleCatalog): additions packed
+//       under assets/<category>/, keyed by the Unity Object's name. Bundle
+//       entries win because a modder shipping an asset with a name colliding
+//       with a vanilla asset is expressing explicit intent to use theirs.
 //   (2) the live game asset registry via Resources.FindObjectsOfTypeAll
 //       filtered by Unity Object name, so a clone can point at a vanilla
 //       asset (e.g. a stock icon) without the modder having to ship a copy.
@@ -19,17 +17,15 @@ namespace Jiangyu.Loader.Templates;
 // Scope: the supported destination types match AssetCategory.IsSupported
 // (Sprite, Texture2D, AudioClip, Material, GameObject). GameObject additions
 // flow from `assets/prefabs/<name>.bundle` and are registered into
-// `BundleReplacementCatalog.Assets` on first request; the
-// `additionPrefabs` list on jiangyu.json tells the loader which bundled
-// GameObjects to treat as additions vs mesh-replacement targets. Mesh and
-// PrefabHierarchyObject still defer to the prefab-construction layer.
+// `ModBundleCatalog.Assets` on first request; the `additionPrefabs` list
+// on jiangyu.json names the bundles that hold one.
 internal sealed class ModAssetResolver
 {
-    private readonly BundleReplacementCatalog _bundles;
+    private readonly ModBundleCatalog _bundles;
 
     public DeferredStandingPortraits Portraits { get; }
 
-    public ModAssetResolver(BundleReplacementCatalog bundles, DeferredStandingPortraits portraits = null)
+    public ModAssetResolver(ModBundleCatalog bundles, DeferredStandingPortraits portraits = null)
     {
         _bundles = bundles;
         Portraits = portraits;
@@ -42,10 +38,8 @@ internal sealed class ModAssetResolver
 
         // The bundle stores additions under the flattened-slash name
         // (`__` in place of `/`); modder-facing references keep slashes.
-        // Translate before lookup so both layers stay consistent. Game
-        // assets in the runtime registry don't carry slashes, so the
-        // translation is a no-op for replacement-style names.
-        var bundleKey = Jiangyu.Shared.Replacements.AssetCategory.ToBundleAssetName(name);
+        // Translate before lookup so both layers stay consistent.
+        var bundleKey = Jiangyu.Shared.Assets.AssetCategory.ToBundleAssetName(name);
 
         // Phase 1: bundle catalog.
         // Bundles keyed by simple class name. Il2CppInterop wrapper types

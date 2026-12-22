@@ -72,7 +72,7 @@ internal sealed class ModAssetRegistry : IModAssets
         // the bare asset.
         if (_additionPrefab != null && typeof(T) == typeof(GameObject))
         {
-            var prefab = _additionPrefab(Jiangyu.Shared.Replacements.AssetCategory.ToBundleAssetName(name));
+            var prefab = _additionPrefab(Jiangyu.Shared.Assets.AssetCategory.ToBundleAssetName(name));
             if (prefab != null)
                 return (T)(object)prefab;
         }

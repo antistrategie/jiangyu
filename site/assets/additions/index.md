@@ -23,7 +23,7 @@ The same category folders are also read under `assets/additions/` (`assets/addit
 
 Forward slashes (`/`) in the reference mirror the folder layout. Use them whenever you want to organise files by feature, weapon family, or any other grouping.
 
-Every addition loads on first use. At start-up the loader reads each bundle's asset table and nothing else; a sprite, texture, clip or prefab leaves its bundle the first time a template field, a texture match or a `Context.Assets` call asks for it, then stays resident for the session. A mod pays memory for what a player's session touches, not for everything it ships.
+Every addition loads on first use. At start-up the loader reads each bundle's asset table and nothing else; a sprite, texture, clip or prefab leaves its bundle the first time a template field or a `Context.Assets` call asks for it, then stays resident for the session. A mod pays memory for what a player's session touches, not for everything it ships.
 
 Prefab additions work differently. You author them in the mod's [Unity project](/unity-project) under `unity/Assets/Prefabs`, and the compiler builds them into bundles. See [Prefabs](/assets/additions/prefabs).
 
@@ -37,6 +37,18 @@ clone "ItemDefinition" from="pen" id="fancy-pen" {
 ```
 
 The category is **inferred** from the destination field's declared Unity type. `Icon` on `ItemDefinition` is a `Sprite`, so the compiler looks for the file under `assets/sprites/`. You don't have to repeat the category in the KDL.
+
+## Changing a vanilla asset
+
+An addition changes nothing by itself, only the templates that reference it. To change what a vanilla template shows or plays, patch it instead of cloning it:
+
+```kdl
+patch "ItemDefinition" "pen" {
+    set "Icon" asset="lrm5/icon"
+}
+```
+
+Studio's Template Browser shows which asset each field of a template holds. An asset no template references (interface sprites, environment textures) is changed from [mod code](/sdk/).
 
 ## Supported categories
 

@@ -147,5 +147,5 @@ The promoted findings live in `verified/conversation-cloning.md` and `verified/s
 ## See also
 
 - [Audio bank routing](../verified/audio-bank-routing.md). bank/Sound/SoundVariation chain, weapons_soundbank example.
-- [Audio replacement](../verified/audio-replacement.md). Harmony-prefix mechanism for replacing existing clips by name (rejected for this use case as it substitutes globally).
+- Audio replacement. Harmony-prefix mechanism for replacing existing clips by name (rejected for this use case as it substitutes globally).
 - [Template cloning](../verified/template-cloning.md). non-DataTemplate ScriptableObject clone path that Strategy C reuses.

@@ -1,5 +1,5 @@
 using Jiangyu.Core.Models;
-using Jiangyu.Shared.Replacements;
+using Jiangyu.Shared.Assets;
 
 namespace Jiangyu.Core.Templates;
 

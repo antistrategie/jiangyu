@@ -147,7 +147,7 @@ public static class PackageValidator
                 var uri = imgObj["uri"]?.GetValue<string>();
                 if (string.IsNullOrEmpty(name))
                 {
-                    issues.Add($"Image with uri '{uri}' has no name (compiler needs Image.Name for texture prefix inference)");
+                    issues.Add($"Image with uri '{uri}' has no name");
                 }
                 if (!string.IsNullOrEmpty(uri))
                 {

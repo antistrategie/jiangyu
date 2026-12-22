@@ -9,12 +9,11 @@ namespace Jiangyu.Loader.Diagnostics;
 /// On-demand dump of live scene identity: SpriteRenderer/Image/SpriteAsset/
 /// TextureAsset/SkinnedMeshRenderer/AudioSource/AudioClip enumerated from
 /// the active scene plus <c>Resources.FindObjectsOfTypeAll</c>. Used to
-/// answer "what's actually live right now?" when a replacement or template
-/// patch isn't landing as expected. Driven by the <c>inspect.scene</c> bridge
+/// answer "what's actually live right now?" when a template patch or an
+/// addition isn't landing as expected. Driven by the <c>inspect.scene</c> bridge
 /// request and returned to the caller.
 ///
-/// <para>Atlas-packed sprites and off-scene-cached assets are visible even
-/// though the main replacement sweeps can't see the latter.</para>
+/// <para>Atlas-packed sprites and off-scene-cached assets are listed too.</para>
 /// </summary>
 internal static class SceneIdentityInspector
 {

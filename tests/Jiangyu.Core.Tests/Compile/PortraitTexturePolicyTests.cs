@@ -1,5 +1,4 @@
 using Jiangyu.Core.Compile;
-using Jiangyu.Core.Glb;
 using Jiangyu.Shared.Templates;
 
 namespace Jiangyu.Core.Tests.Compile;
@@ -17,25 +16,16 @@ public sealed class PortraitTexturePolicyTests
     public void SamplingUsesTheSpeakerFieldAndLogicalAssetReference(
         string templateType, string field, string asset, bool expected)
     {
-        var texture = Texture(isAddition: true);
+        var texture = Texture();
         PortraitTexturePolicy.Apply([texture], [Patch(templateType, field, asset)]);
 
         Assert.Equal(expected, texture.IsStandingPortrait);
     }
 
     [Fact]
-    public void ReplacementTexturesKeepTheirSampling()
-    {
-        var replacement = Texture(isAddition: false);
-        PortraitTexturePolicy.Apply([replacement], [Patch("SpeakerTemplate", "StandLookLeftImage", "character/art")]);
-
-        Assert.False(replacement.IsStandingPortrait);
-    }
-
-    [Fact]
     public void RemovingPortraitUsageResetsThePolicy()
     {
-        var texture = Texture(isAddition: true);
+        var texture = Texture();
         PortraitTexturePolicy.Apply([texture], [Patch("SpeakerTemplate", "StandLookLeftImage", "character/art")]);
         Assert.True(texture.IsStandingPortrait);
 
@@ -44,8 +34,8 @@ public sealed class PortraitTexturePolicyTests
         Assert.False(texture.IsStandingPortrait);
     }
 
-    private static GlbMeshBundleCompiler.CompiledTexture Texture(bool isAddition)
-        => new() { Name = "character__art", Content = [1, 2, 3], Linear = false, IsAddition = isAddition };
+    private static AddedAsset Texture()
+        => new() { Name = "character__art", SourceFilePath = "unused.png" };
 
     private static CompiledTemplatePatch Patch(string type, string field, string asset)
         => new()

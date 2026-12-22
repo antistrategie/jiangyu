@@ -1,5 +1,5 @@
 using Jiangyu.Core.Compile;
-using Jiangyu.Shared.Replacements;
+using Jiangyu.Shared.Assets;
 
 namespace Jiangyu.Core.Tests.Compile;
 
@@ -26,7 +26,7 @@ public sealed class AdditionDiscoveryTests : IDisposable
         Write("assets/textures/character/art.png");
         Write("assets/additions/textures/skin.png");
 
-        var names = ReplacementDiscovery.DiscoverAdditionTextureEntries(AdditionPaths.Roots(_projectDir))
+        var names = AdditionDiscovery.Discover(AdditionPaths.Roots(_projectDir), AssetCategory.Textures)
             .Select(texture => texture.Name)
             .ToList();
 
@@ -40,19 +40,21 @@ public sealed class AdditionDiscoveryTests : IDisposable
         Write("assets/audio/fire_01.wav");
         var roots = AdditionPaths.Roots(_projectDir);
 
-        var sprite = Assert.Single(ReplacementDiscovery.DiscoverAdditionSpriteEntries(roots));
-        var clip = Assert.Single(ReplacementDiscovery.DiscoverAdditionAudioEntries(roots));
+        var sprite = Assert.Single(AdditionDiscovery.Discover(roots, AssetCategory.Sprites));
+        var clip = Assert.Single(AdditionDiscovery.Discover(roots, AssetCategory.Audio));
 
         Assert.Equal("lrm5__icon", sprite.Name);
-        Assert.True(sprite.IsAddition);
         Assert.Equal("fire_01", clip.Name);
     }
 
     [Fact]
-    public void ReplacementFiles_AreNotDiscoveredAsAdditions()
+    public void FilesOutsideTheCategorysExtensions_AreNotDiscovered()
     {
-        Write("assets/replacements/textures/window_background.png");
+        Write("assets/textures/skin.psd");
+        Write("assets/audio/notes.txt");
+        var roots = AdditionPaths.Roots(_projectDir);
 
-        Assert.Empty(ReplacementDiscovery.DiscoverAdditionTextureEntries(AdditionPaths.Roots(_projectDir)));
+        Assert.Empty(AdditionDiscovery.Discover(roots, AssetCategory.Textures));
+        Assert.Empty(AdditionDiscovery.Discover(roots, AssetCategory.Audio));
     }
 }
