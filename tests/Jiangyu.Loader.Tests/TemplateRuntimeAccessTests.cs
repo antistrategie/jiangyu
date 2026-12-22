@@ -86,6 +86,23 @@ public sealed class TemplateRuntimeAccessGameTests
         return null;
     }
 
+    // The installed game's own index of packaged paths, which an update can write in another way.
+    [SkippableFact]
+    public void PackagedAssetPaths_ReadsTheInstalledGame()
+    {
+        var index = string.IsNullOrEmpty(GameAssembliesDir)
+            ? string.Empty
+            : Path.Combine(GameAssembliesDir, "..", "..", "Menace_Data", "globalgamemanagers");
+        Skip.If(!File.Exists(index), $"no full game install at '{GameAssembliesDir}'");
+
+        var paths = PackagedAssetPaths.Parse(File.ReadAllBytes(index));
+
+        Assert.InRange(paths.Count, 5000, 100000);
+        Assert.Contains("data/configs/strategy/strategy_config", paths.In("Data/Configs/"));
+        Assert.NotEmpty(paths.In("Data/Armies/"));
+        Assert.All(GameDataLoadOrder.First, folder => Assert.NotEmpty(paths.In(folder)));
+    }
+
     // Every conversation manager the game builds gets its ConversationType from its class or from
     // the parameterised base that its subclasses fill in, so a manager built empty is never left
     // untyped, and each mapped value names the enum member recorded for that class. The members

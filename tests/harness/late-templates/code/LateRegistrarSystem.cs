@@ -18,23 +18,15 @@ public sealed class LateRegistrarSystem : JiangyuSystem
 
     private static readonly (string Id, float AfterSeconds)[] Schedule =
     {
-        ("harness.late_entity", 4f),
+        ("harness.late_entity", 2f),
         ("harness.late_entity_2", 25f),
     };
 
     private bool _started;
 
-    // Whichever comes first: the title scene (the loader's first pass for it runs at the
-    // same scene-load moment, before the delay elapses) or the templates-applied signal.
-    public override void OnSceneLoaded(int buildIndex, string sceneName)
-    {
-        if (sceneName != null && sceneName.Contains("Title"))
-            Start();
-    }
-
-    public override void OnTemplatesApplied() => Start();
-
-    private void Start()
+    // An id that turns up before the loader's first pass is over is not late, and that pass takes
+    // longer the sooner the film is skipped.
+    public override void OnTemplatesApplied()
     {
         if (_started)
             return;

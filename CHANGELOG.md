@@ -4,7 +4,8 @@ Changes relevant to modders building with Jiangyu, and to players running Jiangy
 
 ## 1.5.0
 
-- (Loader) Faster boot: template edits load behind the game's loading bar instead of before the splash screen
+- (Loader) Faster boot: template edits load behind the game's loading bar, which now moves with them, instead of before the splash screen
+- (Loader) With 12 GB of RAM or more, the longer the intro film plays, the less is left to load after it
 - (Loader) Fixed an error on spawning a vehicle with no weapon slots while another mod patches the game's twin-fire check
 - (SDK) `OnTemplatesApplied` usually runs after the splash screen, so change the splash from `OnSceneLoaded`
 - (Compiler, Loader) Removed asset replacements: a project with files under `assets/replacements/` no longer compiles, and the loader ignores the ones in older mods

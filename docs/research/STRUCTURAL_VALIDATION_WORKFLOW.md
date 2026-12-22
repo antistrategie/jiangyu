@@ -256,6 +256,8 @@ The structural baseline is one of several surfaces a game update can move. The f
    cd ../../beanpuppy/menace-ci-dependencies && ./update.sh
    ```
 
+8. Boot the game once with a mod that edits templates and the `lookups` dev flag set. Each folder lookup is checked against Unity's own load, and an error names any that differs. A warning that template folder lookups are off gives the reason, such as an asset index in a format `PackagedAssetPaths` does not read.
+
 ## Current examples
 
 Reference examples already in the repo:

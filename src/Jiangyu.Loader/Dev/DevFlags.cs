@@ -6,13 +6,14 @@ namespace Jiangyu.Loader.Diagnostics;
 
 /// <summary>
 /// Cached read of the <c>jiangyu-flags</c> dev-flag file (see
-/// <see cref="DevFlagFile"/> for the grammar) that gates the loader's verbose logging.
+/// <see cref="DevFlagFile"/> for the grammar) that gates the loader's diagnostics.
 /// The file is read once and cached; <see cref="Refresh"/> re-reads it (the loader
 /// calls it on scene load) so a dict lookup, not file I/O, backs the gate checks. An
 /// absent file means everything is off.
 ///
-/// <para>Toggles: <c>debug</c> (verbose logging) and <c>bridge</c> (the Studio/agent
-/// socket, normally written by Studio's toggle). The bridge commands (the verb runner
+/// <para>Toggles: <c>debug</c> (verbose logging), <c>lookups</c> (checks every folder lookup
+/// against Unity's own load) and <c>bridge</c> (the Studio/agent socket, normally written by
+/// Studio's toggle). The bridge commands (the verb runner
 /// and the on-demand scene/template/UI inspectors) run on request and need no toggle of
 /// their own; a verb that mutates game state is gated per call by <c>mutate:true</c>.</para>
 /// </summary>

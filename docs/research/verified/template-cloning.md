@@ -151,18 +151,50 @@ The 5.760 s eager `EffectListTemplate` cache load disappears. Resident
 process memory after startup remains similar at 3.7 GB versus 3.6 GB.
 These are local startup measurements, not a prediction for another PC.
 
-## Shared folder scans
+## Folder lookups
 
-Implemented in `src/Jiangyu.Loader/Templates/TemplateFolderScans.cs`.
+Implemented in `src/Jiangyu.Loader/Templates/TemplateFolderLookup.cs`.
 
-`Resources.LoadAll(folder, type)` walks and loads the whole folder on every call to tell each
-asset's script class. Every item type loads from `Data/Items/`, so one template pass walks that
-folder ten times at about 0.2 s each, and `Data/Configs/` five times at about 0.3 s. During a
-pass, a folder's second request loads it once as `DataTemplate`, and that request and every later
-one is answered from the result by class.
+`Resources.LoadAll(folder, type)` goes through every asset that each asset in the folder refers
+to, at any depth, for one asset after another and again on every call, whether or not anything
+still has to load. The time follows the length of those lists, at 0.2 to 0.3 s for each million
+entries. With everything in memory already:
 
-With WOMENACE on 2026-12-22 (1,425 clones, 16,059 patch ops) this takes the splash screen from
-29.4 s to 27.2 s after launch. Every family's entries come out the same and in the same order.
+| Folder | Assets | Entries | Time |
+| --- | --- | --- | --- |
+| `Data/Armies/` | 46 | 3,785,000 | 0.99 s |
+| `Data/Skills/` | 845 | 3,493,000 | 0.67 s |
+| `Data/Configs/` | 33 | 1,373,000 | 0.41 s |
+| `Data/Items/` | 342 | 1,179,000 | 0.24 s |
+| `Data/Entities/` | 344 | 1,028,000 | 0.23 s |
+
+A `Resources.Load` of one path costs the same per asset. While a template pass runs, and for the
+rest of the game's own loading step after a held one, the loader answers these calls itself when
+the type asked for is one of the game's own:
+
+- `Menace_Data/globalgamemanagers` holds Unity's index of packaged paths (`PackagedAssetPaths`).
+  Reading it takes 3 to 9 ms.
+- An asset in memory is matched to its path by name (`PackagedAssetLookup`). Listing what is in
+  memory takes about 17 ms and happens again only when a path has no match.
+- A path loads by itself when nothing in memory has its name, or when two paths or two assets in
+  memory share it. 337 names in `Data/` are at more than one path, most of them barks.
+- Objects made at run time have a negative instance id and are left out. So are skill event
+  handlers, which are stored as parts of their skill, and objects whose class is not the game's
+  own: a Unity default resource is named `default`, like one of the speakers.
+- A name that a mounted bundle lists is loaded by path too, because a mod's bundle can hold a copy
+  of one of the game's assets. A bundle does not list an asset that is only in it because another
+  one refers to it. In the folders it covers, the background load brings in the game's own as
+  well, and a name that two assets have is loaded by path. In the others, or without a background
+  load, such a copy can still be taken for the game's when nothing has loaded the original.
+
+What the matching relies on was checked offline against the files of game version 0.8.2, for the
+8,409 packaged assets with a class of the game's own: each has the last part of its path as its
+name, no path holds two of them besides a skill's event handlers, and no other such asset has the
+name of a path. Assets of Unity's own types do not hold to this, since 182 paths under `UI/` have
+both a document and its style sheet. A game update can change any of these. The `lookups` dev flag
+has Unity answer each call too and logs an error where the two differ. All 39 calls up to the
+title menu match, order included. If the index cannot be read, Unity answers every call and the
+log says so.
 
 ## Holding the pass for the loading bar
 
@@ -171,12 +203,17 @@ Implemented in `src/Jiangyu.Loader/Templates/TemplatePassHold.cs`.
 The game reads its gameplay templates in the `GameStartConfig.InitializeGame` coroutine, after
 the splash and behind a loading bar. A pass run from `SceneStateSettings.Awake` makes the game
 load the same data ahead of the splash instead, so the whole pass waits for the coroutine's
-first resumption. It is never split by family, because the game reaches most templates through
-another family's references and clones and patches refer across families.
+first resumption. From there it runs one type's clones or patches after another, with a frame
+drawn about every 100 ms, and the game's own step starts once it is done.
 
+- A pass that has started stays held between two of its steps, because the game reaches most
+  templates through another family's references and clones and patches refer across families.
+  Whoever asks for a modded family then runs the rest at once.
 - A `Resources.LoadAll` for a family any mod clones or patches releases the pass first, whoever
   asks. That load's own result also carries the clones, because the game replaces the family's
   table with it. A `Resources.Load` of a modded type by path releases the pass too.
+- A family that is already in the game's tables is read without either call, so code that looks
+  templates up every frame ahead of `OnTemplatesApplied` can find a clone before its patches.
 - The splash reads `UIConfig`, `GameConfig` and every player setting's default, and keeps the
   defaults for the session. When any mod edits one of those types nothing is held.
 - The loading overlay picks its quote from `LoadingQuoteConfig` before the loading bar is drawn,
@@ -187,46 +224,78 @@ another family's references and clones and patches refer across families.
   cancels the hold, so the pass runs at that `Awake`. A pass run sooner leaves clones pending
   and builds some skills' event handlers twice, and `OnTemplatesApplied` would reach systems
   that have not had their `OnInit`.
-- `StrategyConfig` reaches most items and units, and loads in the background while the intro film
-  plays (`GameDataPreload`). It starts once the film is on screen: a blocking load waits for
-  every background load ahead of it, so an earlier start holds the film back. It leaves the
-  process about 0.3 GB larger, so a PC with under 12 GB of RAM goes without.
-- Unity drops unused assets as a scene opens, and a reference held in a .NET static does not
-  count as a use. The loaded config carries `HideFlags.DontUnloadUnusedAsset`, and a load still
-  under way is finished and marked before the title scene opens. Without the mark the title scene
-  unloads 116,845 objects instead of 127, and the game reads 5.4 GB a second time.
-- `Resources.UnloadUnusedAssets` follows the pass. Unity otherwise drops what the pass loaded and
-  nothing kept as the title scene opens, which is already open by then.
+- `Resources.UnloadUnusedAssets` follows the game's own step. Unity otherwise drops what the pass
+  loaded and nothing kept as the title scene opens, which is already open by then.
 - `OnTemplatesApplied` fires after the splash. A mod that changes the splash from it is too late.
 
-Headless boots with WOMENACE on 2026-12-22, one boot each, film skipped after 2 s unless noted.
-These are local measurements, not a prediction for another PC.
+### The loading bar
 
-| Boot | Splash | Title menu | Read before the splash |
-| --- | --- | --- | --- |
-| Loader alone, no mods | 12.9 s | 21.0 s | 1.2 GB |
-| Pass at startup, no shared scans | 29.4 s | 31.9 s | 7.7 GB |
-| Pass at startup | 27.2 s | 29.7 s | 7.7 GB |
-| Pass held | 14.6 s | 25.7 s | about 2 GB |
+The overlay fills its bar to `m_Progress / (m_MaxProgress - 1)`, and `InitializeGame` adds 1 for
+each of its own steps, up to 9 on the way to the title. The loader raises the maximum by the
+share of what comes ahead of the game's own steps and adds to the progress after each frame
+(`LoadingBarSpan`). The share and the weight of each step come from what is still to load, by the
+time each folder takes (`GameDataLoadOrder`), and from how many types, clones and patch operations
+the mods have (`TemplatePassProgress`). With all of the data in memory by then, a small mod takes
+little of the bar and WOMENACE takes most of it. With a background load the bar stays within 20
+points of the time that has passed, up to the game's own last 0.3 s. Without one it stands still
+for up to 1.4 s, because the pass then loads whole folders in single steps.
 
-Time from the end of the film to the title menu, and the film's length, by profile of
-`lowspec.py` (`laptop8` allows 5 GB of memory and two cores). Every boot reads about 8 GB. A film
-skipped after 2 s also stays up about 1.6 s longer with the background load, which has to finish
-before the title scene opens. Counted from launch the menu still comes 4 to 5 s sooner.
+### Loading during the intro film
 
-| Boot | Film | This PC | `laptop8` |
-| --- | --- | --- | --- |
-| Held, with the background load | 2 s | 6.5 s | 7.0 s |
-| Held, with the background load | 8 s | 6.7 s | 7.1 s |
-| Held, without it | 2 s | 12.7 s | 12.8 s |
-| Held, without it | 8 s | 12.8 s | 12.9 s |
+`GameDataPreload` loads in the background while the film plays: every path in the folders of the
+types the mods edit, in those of the game's accessories, armour, weapons, units and skills, and in
+the one of `StrategyConfig`. What the film was too short for loads behind the loading bar,
+ahead of the pass.
 
-The film keeps 60 frames a second apart from one 48 ms frame as the load begins.
+- It starts once the film is on screen, and stops once it is not. A blocking load waits for every
+  background load ahead of it, so an earlier start holds the film back, and skipping the film
+  waits for what has started, 32 paths at most.
+- Unity loads an asset and everything it refers to as one piece. One squad leader, army, dossier or
+  config reaches nearly all of the game's data. `StrategyConfig` on its own is a piece of about
+  5 s, and a blocking load that comes along meanwhile stops the film for all of it. With the
+  equipment, units and skills first, no piece takes longer than 0.5 s (`GameDataLoadOrder`).
+- Starting a load goes through everything the asset refers to on the main thread, which takes up to
+  20 ms for an army. So a frame of the film starts no more once it has spent 4 ms on that. The
+  6,497 paths that load for WOMENACE are in memory 11 s into the film, which stays at 60 frames a
+  second. Its first second has a frame of about 100 ms with or without a background load.
+- Behind the loading bar Unity gets 50 ms of each frame for what the loads have read instead of
+  the game's 4 ms (`Application.backgroundLoadingPriority`). All of it then takes 6 s.
+- The pass itself does not run during the film. Its longest steps take 0.2 to 0.6 s each, and the
+  film would stand still for them.
+- It leaves the process 0.2 to 0.3 GB larger, so a PC with under 12 GB of RAM goes without.
+- Unity drops unused assets as a scene opens, and a reference held in a .NET static does not
+  count as a use. What has loaded is marked `HideFlags.DontUnloadUnusedAsset` before the title
+  scene opens. Without the mark the title scene unloads 116,845 objects instead of 127, and the
+  game reads 5.4 GB a second time.
+- The marks come off as the game's loading step begins. They cannot come off as the scene loads:
+  Unity unloads after `OnSceneLoaded`, and dropped 13,513 assets in a boot that tried it. A pass
+  that runs sooner takes them off while it runs, so a mark that a mod sets in `OnTemplatesApplied`
+  stays. One that a mod sets between the scene opening and the loading step does not.
+- What nothing refers to once the game's own step is done is unloaded then, as the title menu
+  opens. Any sooner would drop what a small mod's pass does not touch and the game reads next.
 
-A walk of every instance field of every loaded `ScriptableObject` (14,144 at the title, 14,296 in
-a new campaign, 14,239 in a loaded save) finds the same objects and values whether the pass is
-held, released early by a mod's lookup, or run at startup, apart from random seeds and picks,
-input timing and text caches.
+### Timings
+
+WOMENACE on the reference PC, alternating with a loader that holds the same pass but runs it in one
+go, with Unity's own folder loads and `StrategyConfig` as the only background load. The 2 s row is
+the median of three boots each and the others are one boot each.
+
+| Film skipped after | Loading bar | Launch to title | Bar, in one go | Title, in one go |
+| --- | --- | --- | --- | --- |
+| 2 s | 6.3 s | 24.1 s | 6.6 s | 25.8 s |
+| 7 s | 3.7 s | 25.2 s | 6.9 s | 28.5 s |
+| 14 s | 2.3 s | 32.6 s | 6.8 s | 36.1 s |
+
+A PC under 12 GB has no background load, so its film does not shorten the bar. With that switched off
+and under the limits of an 8 GB laptop (5 GB for the game, two cores), the bar takes 11 s, and 13 s in
+one go. A mod with three clones and six patch operations takes 0.6 s after 14 s of film and 4.6 s
+after 2 s, with the background load.
+
+A walk of every instance field of every loaded `ScriptableObject` (14,144 at the title and 14,239
+in a loaded save) finds the same objects and values as a pass run in one go with Unity's own
+folder loads, apart from random seeds and picks, input timing and text caches. That holds with
+the film skipped or played, without the background load, and with a lookup by another mod during
+the splash, during the film or behind the loading bar.
 
 ## Session re-registration
 
@@ -246,7 +315,7 @@ surfaces in the current MENACE build:
 - `StrategyState.CreateNewGame` when present
 
 Each prefix clears the per-type "already applied" set and re-runs
-`TemplateCloneApplier.TryApply(log)`. The important verified boundary is
+`TemplateCloneApplier.ApplyByType(log)`. The important verified boundary is
 `SceneStateSettings.Awake`: on the 2026-04-20 cold-restart smoke run it fired
 before save-slot discovery and before the later save-load path, so the clone
 IDs referenced by the save were already present in `m_TemplateMaps`.

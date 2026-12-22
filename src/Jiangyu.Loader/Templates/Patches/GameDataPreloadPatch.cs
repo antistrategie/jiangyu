@@ -7,8 +7,8 @@ namespace Jiangyu.Loader.Templates;
 // it ran out or was skipped. It stops the film and then calls
 // SceneManagerHelper.EnsureSceneIsLoaded, which asks Unity for the title scene. Read from
 // GameAssembly.dll (RVAs 0x52BB40 and 0x62C310), 2026-12-22.
-/// <summary>Finishes the background load of the game's data before a scene opens. Unity waits
-/// for that load at this point anyway, and then drops everything it brought in.</summary>
+/// <summary>Keeps what the background load has brought in through the opening of a scene, where
+/// Unity drops everything that nothing refers to.</summary>
 internal sealed class GameDataPreloadPatch : IHarmonyPatchModule
 {
     private static MelonLoader.MelonLogger.Instance _log;
@@ -26,7 +26,8 @@ internal sealed class GameDataPreloadPatch : IHarmonyPatchModule
         }
         catch (Exception ex)
         {
-            _log.Warning($"Game data preload: scene changes cannot be watched, so skipping the intro film early loads the game's data twice: {ex.Message}");
+            _log.Warning($"Game data preload: scene changes cannot be watched, so nothing loads during the intro film: {ex.Message}");
+            GameDataPreload.Cancel();
         }
     }
 
@@ -34,7 +35,7 @@ internal sealed class GameDataPreloadPatch : IHarmonyPatchModule
     {
         try
         {
-            GameDataPreload.Finish();
+            GameDataPreload.Keep();
         }
         catch (Exception ex)
         {

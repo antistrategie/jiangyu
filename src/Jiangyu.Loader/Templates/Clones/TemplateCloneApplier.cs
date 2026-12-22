@@ -624,22 +624,22 @@ internal sealed class TemplateCloneApplier
         }
     }
 
-    public int TryApply(LoaderLog log)
-    {
-        if (!_catalog.HasClones)
-            return 0;
+    public int TryApply(LoaderLog log) => ApplyByType(log).Sum(step => step.Applied);
 
-        var totalApplied = 0;
+    /// <summary>The clone pass, one type to a step. A type that is not live yet stays pending
+    /// and is tried again by the next pass.</summary>
+    public IEnumerable<TemplatePassStep> ApplyByType(LoaderLog log)
+    {
         foreach (var typeEntry in _catalog.EnumerateByType())
         {
             if (_appliedTypes.Contains(typeEntry.Key))
                 continue;
 
-            using var timing = StartupTimings.Measure("clone", typeEntry.Key);
-            totalApplied += TryApplyType(typeEntry.Key, typeEntry.Value, log);
+            int applied;
+            using (StartupTimings.Measure("clone", typeEntry.Key))
+                applied = TryApplyType(typeEntry.Key, typeEntry.Value, log);
+            yield return new TemplatePassStep(typeEntry.Key, Clones: true, applied);
         }
-
-        return totalApplied;
     }
 
     // Order clone directives so a clone-of-clone always applies after its source clone, wherever

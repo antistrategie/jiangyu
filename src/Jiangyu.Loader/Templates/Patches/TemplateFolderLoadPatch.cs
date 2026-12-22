@@ -13,7 +13,7 @@ namespace Jiangyu.Loader.Templates;
 /// The prefix on <c>Resources.LoadAll(string, Type)</c>, which every template family the game
 /// loads passes through. Releases a held template pass when something asks for a family the
 /// mods clone or patch, so a caller sees no less of the mods' work than it does without a hold,
-/// and answers a pass's repeated loads of one folder from <see cref="TemplateFolderScans"/>.
+/// and answers the call from <see cref="TemplateFolderLookup"/> while the game loads.
 /// While a pass is held, a prefix on <c>Resources.Load(string, Type)</c> does the same for a
 /// modded template read by its own path, as the game reads its config assets. A template
 /// reached through a reference from an unmodded asset passes neither.
@@ -47,11 +47,11 @@ internal sealed class TemplateFolderLoadPatch : IHarmonyPatchModule
             if (target == null)
                 throw new MissingMethodException("Resources.LoadAll(string, Type)");
             harmony.Patch(target, prefix: new HarmonyMethod(typeof(TemplateFolderLoadPatch), nameof(Prefix)));
-            HarmonyPatching.Installed(_log, "Patched Resources.LoadAll for shared template folder scans.");
+            HarmonyPatching.Installed(_log, "Patched Resources.LoadAll for template folder lookups.");
         }
         catch (Exception ex)
         {
-            _log.Warning($"Template folder loads cannot be watched, so the template pass runs at startup and loads each folder once per type: {ex.Message}");
+            _log.Warning($"Template folder loads cannot be watched, so the template pass runs at startup and takes a few seconds longer: {ex.Message}");
             _hold.Cancel();
         }
         if (!_hold.Holding)
@@ -101,7 +101,7 @@ internal sealed class TemplateFolderLoadPatch : IHarmonyPatchModule
     {
         try
         {
-            if (_hold.Holding && !GameDataPreload.Loading && IsModded(__1, orAncestor: false) && __1.Name != LoadingQuoteTypeName)
+            if (_hold.Holding && IsModded(__1, orAncestor: false) && __1.Name != LoadingQuoteTypeName)
                 Release(__1);
         }
         catch (Exception ex)
@@ -113,9 +113,10 @@ internal sealed class TemplateFolderLoadPatch : IHarmonyPatchModule
     private static bool Release(Il2CppSystem.Type type)
     {
         var requester = Requester();
+        var underWay = _hold.UnderWay;
         var ran = _hold.Release($"load of {type.Name}");
         LoaderDebug.Write(_log, $"Held template pass: {requester} asked for {type.Name}, so the pass "
-            + (ran ? "ran ahead of the loading bar." : "runs at startup."));
+            + (underWay ? "ran to its end at once." : ran ? "ran ahead of the loading bar." : "runs at startup."));
         return ran;
     }
 
@@ -124,17 +125,21 @@ internal sealed class TemplateFolderLoadPatch : IHarmonyPatchModule
     {
         try
         {
-            if (_hold.Holding && IsModded(__1, orAncestor: true) && Release(__1))
-                TemplateCloneAncestorPatch.LoadUnderWay(__1);
-
-            // Another mod's prefix has answered this call.
-            if (!__runOriginal)
-                return true;
-            var served = TemplateFolderScans.TryServe(__0, __1);
-            if (served == null)
-                return true;
-            __result = served;
-            return false;
+            var released = _hold.Holding && IsModded(__1, orAncestor: true) && Release(__1);
+            try
+            {
+                // Another mod's prefix may have answered this call.
+                if (!__runOriginal || TemplateFolderLookup.TryServe(__0, __1, _log) is not { } served)
+                    return true;
+                __result = served;
+                return false;
+            }
+            finally
+            {
+                // Last, because looking the folder up can load it as well.
+                if (released)
+                    TemplateCloneAncestorPatch.LoadUnderWay(__1);
+            }
         }
         catch (Exception ex)
         {

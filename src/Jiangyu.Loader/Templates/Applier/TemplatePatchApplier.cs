@@ -126,23 +126,22 @@ internal sealed partial class TemplatePatchApplier
         }
     }
 
-    public int TryApply(MelonLogger.Instance log)
+    public int TryApply(MelonLogger.Instance log) => ApplyByType(log).Sum(step => step.Applied);
+
+    /// <summary>The patch pass, one type to a step. A type that is not live yet stays pending
+    /// and is tried again by the next pass.</summary>
+    public IEnumerable<TemplatePassStep> ApplyByType(MelonLogger.Instance log)
     {
-        if (!_catalog.HasPatches)
-            return 0;
-
-        var totalApplied = 0;
-
         foreach (var typeEntry in _catalog.EnumerateByType())
         {
             if (_appliedTypes.Contains(typeEntry.Key))
                 continue;
 
-            using var timing = StartupTimings.Measure("patch", typeEntry.Key);
-            totalApplied += TryApplyType(typeEntry.Key, typeEntry.Value, log);
+            int applied;
+            using (StartupTimings.Measure("patch", typeEntry.Key))
+                applied = TryApplyType(typeEntry.Key, typeEntry.Value, log);
+            yield return new TemplatePassStep(typeEntry.Key, Clones: false, applied);
         }
-
-        return totalApplied;
     }
 
     /// <summary>Starts a pass. The existence lookups made during it share one enumeration

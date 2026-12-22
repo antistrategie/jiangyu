@@ -1,7 +1,7 @@
 # Late-template regression harness
 
 A mod whose own C# registers two entity templates into the game's template maps on a fixed
-clock after the title scene (4 s and 25 s), the way another MelonLoader mod does, and whose
+clock after the loader's first pass (2 s and 25 s), the way another MelonLoader mod does, and whose
 KDL depends on those ids in every way a mod can: a patch on one, a clone from one, a clone
 chained on that clone, a `ref` nested in a constructed handler, and a patch on the id that
 arrives after the scene's poll schedule.

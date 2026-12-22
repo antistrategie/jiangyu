@@ -58,7 +58,7 @@ internal sealed class TemplateCloneEarlyInjectionPatch : IHarmonyPatchModule
     /// patch hooks, after every other mod's prefix on the same method. An id another loader
     /// registered since Jiangyu's last pass is patched here, before the campaign is built or
     /// the save is read. Set by the content coordinator.</summary>
-    public static Action<MelonLogger.Instance, string> LatePass { get; set; }
+    public static Func<MelonLogger.Instance, string, IEnumerable<TemplatePassStep>> LatePass { get; set; }
 
     public TemplateCloneEarlyInjectionPatch(TemplateCloneApplier templateCloneApplier, TemplatePatchCatalog patches, TemplatePassHold hold)
     {
@@ -243,24 +243,48 @@ internal sealed class TemplateCloneEarlyInjectionPatch : IHarmonyPatchModule
 
     private static void RunLatePass(string trigger)
     {
-        try
+        foreach (var _ in LateSteps(trigger))
         {
-            LatePass?.Invoke(_log, trigger);
-        }
-        catch (Exception ex)
-        {
-            _log?.Error($"Template late pass at {trigger} failed: {ex}");
         }
     }
 
-    /// <summary>The pass a startup entry point runs, as one call: the clones, then everything
-    /// that follows them.</summary>
-    public static void RunHeldPass(string trigger)
+    private static IEnumerable<TemplatePassStep> LateSteps(string trigger) => LatePass == null
+        ? Array.Empty<TemplatePassStep>()
+        : Guarded(LatePass(_log, trigger), $"Template late pass at {trigger}");
+
+    // Steps that throw are reported and end there, and the entry point goes on.
+    private static IEnumerable<TemplatePassStep> Guarded(IEnumerable<TemplatePassStep> pass, string what)
+    {
+        using var steps = pass.GetEnumerator();
+        while (true)
+        {
+            try
+            {
+                if (!steps.MoveNext())
+                    break;
+            }
+            catch (Exception ex)
+            {
+                _log?.Error($"{what} failed: {ex}");
+                break;
+            }
+            yield return steps.Current;
+        }
+    }
+
+    /// <summary>The pass a startup entry point runs, in steps: the clones, then everything that
+    /// follows them.</summary>
+    public static IEnumerable<TemplatePassStep> HeldPass(string trigger)
     {
         StartupTimings.MarkOnce("held template pass", detail: trigger);
-        using var scans = TemplateFolderScans.BeginPass();
-        EnsureClonesNow(trigger);
-        RunLatePass(trigger);
+        var marked = GameDataPreload.Stop();
+        using var folders = TemplateFolderLookup.Begin();
+        foreach (var step in Guarded(CloneSteps(trigger), $"Template clones at {trigger}"))
+            yield return step;
+        foreach (var step in LateSteps(trigger))
+            yield return step;
+        if (marked)
+            GameDataPreload.Keep();
     }
 
     private static Type ResolveSaveSystemType()
@@ -310,21 +334,33 @@ internal sealed class TemplateCloneEarlyInjectionPatch : IHarmonyPatchModule
 
     private static void EnsureClonesNow(string trigger)
     {
+        foreach (var _ in CloneSteps(trigger))
+        {
+        }
+    }
+
+    private static IEnumerable<TemplatePassStep> CloneSteps(string trigger)
+    {
         if (_templateCloneApplier == null || !_templateCloneApplier.HasConfiguredClones)
-            return;
+            yield break;
 
         StartupTimings.MarkOnce("starting early template registration");
         using var timing = StartupTimings.Measure("early template registration", trigger);
-        using var scans = TemplateFolderScans.BeginPass();
+        using var folders = TemplateFolderLookup.Begin();
         _templateCloneApplier.ResetApplyState();
-        var applied = _templateCloneApplier.TryApply(new Jiangyu.Loader.Logging.LoaderLog(_log));
+        var applied = 0;
+        foreach (var step in _templateCloneApplier.ApplyByType(new Jiangyu.Loader.Logging.LoaderLog(_log)))
+        {
+            applied += step.Applied;
+            yield return step;
+        }
         StartupTimings.MarkOnce("after first early template registration", memory: true);
 
         if (_templateCloneApplier.HasPendingClones)
         {
             _log.Warning(
                 $"Template clone early injection via {trigger} completed with unresolved directives still pending.");
-            return;
+            yield break;
         }
 
         LoaderDebug.Write(_log, $"Template clone early injection via {trigger}: applied {applied} clone registration(s).");

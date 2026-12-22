@@ -48,16 +48,15 @@ internal class ModContentCoordinator
         _templateCloneApplier.Registered = _templatePatchApplier.OnTemplateRegistered;
         _templatePatchApplier.CloneHeld = (type, id) => _templateCloneApplier.LateSources.Contains(
             name => TemplateRuntimeAccess.SameTemplateSpace(type, name), id);
-        TemplateCloneEarlyInjectionPatch.LatePass = ApplyLate;
+        TemplateCloneEarlyInjectionPatch.LatePass = LateSteps;
         _harmonyPatchInstaller = new LoaderHarmonyPatchInstaller(
             new IHarmonyPatchModule[]
             {
                 new StandingPortraitDisplayPatch(portraits),
                 new TemplateCloneEarlyInjectionPatch(_templateCloneApplier, _templatePatches, _templateHold),
-                new GameDataLoadingPatch(_templateHold),
+                new GameDataLoadingPatch(_templateHold, MeasureTemplatePass),
                 new GameDataPreloadPatch(),
-                new TemplateFolderLoadPatch(_templateHold, () => _templateClones.EnumerateByType().Select(entry => entry.Key)
-                    .Concat(_templatePatches.EnumerateByType().Select(entry => entry.Key))),
+                new TemplateFolderLoadPatch(_templateHold, ModdedTypeNames),
                 new TemplateCloneAncestorPatch(_templateCloneApplier, _templateHold),
                 new ConversationManagerTrackingPatch(),
                 new SavedEventGuardPatch(),
@@ -74,6 +73,14 @@ internal class ModContentCoordinator
                 new Jiangyu.Loader.Sdk.State.ModStatePersistencePatch(),
             });
     }
+
+    private IEnumerable<string> ModdedTypeNames() => _templateClones.EnumerateByType().Select(entry => entry.Key)
+        .Concat(_templatePatches.EnumerateByType().Select(entry => entry.Key));
+
+    private TemplatePassProgress MeasureTemplatePass() => new(
+        _templateClones.EnumerateByType().Select(entry => (entry.Key, true, entry.Value.Count))
+            .Concat(_templatePatches.EnumerateByType().Select(entry => (entry.Key, false, entry.Value.Values.Sum(ops => ops.Count)))),
+        GameDataPreload.SecondsLeft);
 
     /// <summary>The mod's own bundled assets, keyed by mod id.</summary>
     public Jiangyu.Sdk.IModAssets AssetsFor(string modId, IModHostLog hostLog)
@@ -110,7 +117,7 @@ internal class ModContentCoordinator
         if (!_templatePatchApplier.HasPendingPatches && !_templateCloneApplier.HasPendingClones)
             _templateWorkSeen = true;
         else
-            _templateHold.Begin(TemplateCloneEarlyInjectionPatch.RunHeldPass);
+            _templateHold.Begin(TemplateCloneEarlyInjectionPatch.HeldPass);
         foreach (var (mod, manifest) in templates)
         {
             var counts = LoadReport.For(mod.Name);
@@ -194,6 +201,9 @@ internal class ModContentCoordinator
 
     public void OnSceneUnloaded()
     {
+        // A pass keeps hold of what its steps so far found, and the next scene may unload it.
+        if (_templateHold.UnderWay)
+            _templateHold.Release("scene change");
         // Held work is reported once per scene's schedule.
         _templatePatchApplier.HeldBlocks.ResetReported();
         _templateCloneApplier.LateSources.ResetReported();
@@ -206,7 +216,16 @@ internal class ModContentCoordinator
     public void Apply(MelonLogger.Instance log)
     {
         using var timing = StartupTimings.Measure("loader pass");
-        using var scans = TemplateFolderScans.BeginPass();
+        // Ahead of everything below, which would take over the state a pass under way keeps
+        // between its steps.
+        if (_templateHold.Holding)
+        {
+            GameDataPreload.Start(_templateHold, ModdedTypeNames, log);
+            _localeApplier?.Apply(log);
+            return;
+        }
+
+        using var folders = TemplateFolderLookup.Begin();
         _templatePatchApplier.BeginPass();
         try
         {
@@ -244,13 +263,6 @@ internal class ModContentCoordinator
             if (lateOnly.Count > 0 || (_localeApplier?.ScopePending ?? false))
                 _localeApplier?.Apply(log);
             RaiseTemplatesAppliedIfSettled(log);
-            return;
-        }
-
-        if (_templateHold.Holding)
-        {
-            GameDataPreload.Start(_templateHold, log);
-            _localeApplier?.Apply(log);
             return;
         }
 
@@ -319,11 +331,19 @@ internal class ModContentCoordinator
 
     private void ApplyLate(MelonLogger.Instance log, string trigger)
     {
-        using var scans = TemplateFolderScans.BeginPass();
+        foreach (var _ in LateSteps(log, trigger))
+        {
+        }
+    }
+
+    private IEnumerable<TemplatePassStep> LateSteps(MelonLogger.Instance log, string trigger)
+    {
+        using var folders = TemplateFolderLookup.Begin();
         _templatePatchApplier.BeginPass();
         try
         {
-            ApplyLatePass(log, trigger);
+            foreach (var step in LatePassSteps(log, trigger))
+                yield return step;
         }
         finally
         {
@@ -331,7 +351,7 @@ internal class ModContentCoordinator
         }
     }
 
-    private void ApplyLatePass(MelonLogger.Instance log, string trigger)
+    private IEnumerable<TemplatePassStep> LatePassSteps(MelonLogger.Instance log, string trigger)
     {
         // The same order as a regular pass: regular clones for a type that became live since
         // the polls, held clones with an outside source, the regular patch pass for types
@@ -341,13 +361,19 @@ internal class ModContentCoordinator
         var lateClones = new HashSet<string>(StringComparer.Ordinal);
         if (_templatePatchApplier.HasPendingPatches || _templateCloneApplier.HasPendingClones)
             _templateWorkSeen = true;
-        var clonesApplied = _templateCloneApplier.HasPendingClones
-            ? _templateCloneApplier.TryApply(new LoaderLog(log))
-            : 0;
+        var clonesApplied = 0;
+        foreach (var step in _templateCloneApplier.ApplyByType(new LoaderLog(log)))
+        {
+            clonesApplied += step.Applied;
+            yield return step;
+        }
         RetryLateTemplates(log, late, chainedToo: false, lateClones);
-        var patchesApplied = _templatePatchApplier.HasPendingPatches
-            ? _templatePatchApplier.TryApply(log)
-            : 0;
+        var patchesApplied = 0;
+        foreach (var step in _templatePatchApplier.ApplyByType(log))
+        {
+            patchesApplied += step.Applied;
+            yield return step;
+        }
         RetryLateTemplates(log, late, chainedToo: true, lateClones);
         // Clones the normal-priority prefix registered just before this pass count as its
         // regular work: their chained ops wait on the post-template work that follows.
@@ -367,7 +393,7 @@ internal class ModContentCoordinator
             RaiseTemplatesAppliedIfSettled(log);
             LoaderDebug.Write(log, $"Template late pass at {trigger}: nothing new "
                 + $"({_templatePatchApplier.HeldBlocks.Count} patch block(s) and {_templateCloneApplier.LateSources.Count} clone source(s) still held).");
-            return;
+            yield break;
         }
 
         if (clonesApplied > 0 || patchesApplied > 0)

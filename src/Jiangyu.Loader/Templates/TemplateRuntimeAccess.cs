@@ -467,6 +467,18 @@ internal static class TemplateRuntimeAccess
         return true;
     }
 
+    /// <summary>The Resources folder a pass loads to see every template of a type, or null when
+    /// it loads none.</summary>
+    public static string ResourcesFolderOf(string templateTypeName)
+    {
+        var type = ResolveTemplateType(templateTypeName, out _);
+        if (type == null)
+            return null;
+        return IsDataTemplateType(type)
+            ? DataTemplateLoader.GetBaseFolder(Il2CppType.From(type))
+            : NonDataTemplateIdentityRegistry.GetResourcesFolder(templateTypeName, type);
+    }
+
     /// <summary>
     /// Forces <c>DataTemplateLoader</c> to materialise the per-type cache for
     /// <paramref name="templateType"/> if it is a <c>DataTemplate</c> subtype,

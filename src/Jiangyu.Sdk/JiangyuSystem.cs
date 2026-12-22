@@ -27,9 +27,10 @@ public abstract class JiangyuSystem
     /// the live game templates. Read or further adjust the final merged template set
     /// here: unlike <see cref="OnSceneLoaded"/>, it is guaranteed to run after the
     /// edits have landed. They usually land behind the game's loading bar, after the splash
-    /// screen, and at once when anything looks up or loads a template they touch sooner. When no installed
-    /// mod edits templates, it runs once the first scene has loaded, right after that scene's
-    /// <see cref="OnSceneLoaded"/>.
+    /// screen and over several frames, and at once when anything loads a template they touch
+    /// sooner. Code that runs every frame can find some of them in place and others not. When no
+    /// installed mod edits templates, it runs once the first scene has loaded, right after that
+    /// scene's <see cref="OnSceneLoaded"/>.
     /// </summary>
     public virtual void OnTemplatesApplied() { }
 

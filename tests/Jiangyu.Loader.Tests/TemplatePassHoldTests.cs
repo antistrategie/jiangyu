@@ -5,6 +5,9 @@ namespace Jiangyu.Loader.Tests;
 
 public class TemplatePassHoldTests
 {
+    private static readonly TemplatePassStep Skills = new("SkillTemplate", Clones: true, 1);
+    private static readonly TemplatePassStep Weapons = new("WeaponTemplate", Clones: false, 2);
+
     private static TemplatePassHold Ready()
     {
         var hold = new TemplatePassHold();
@@ -17,7 +20,11 @@ public class TemplatePassHoldTests
     {
         var hold = Ready();
         var triggers = new List<string>();
-        hold.Begin(triggers.Add);
+        hold.Begin(trigger =>
+        {
+            triggers.Add(trigger);
+            return new[] { Skills, Weapons };
+        });
 
         Assert.True(hold.Holding);
         Assert.True(hold.Release("first"));
@@ -33,12 +40,16 @@ public class TemplatePassHoldTests
     {
         var hold = Ready();
         var runs = 0;
-        hold.Begin(_ =>
+        IEnumerable<TemplatePassStep> Pass()
         {
             runs++;
             Assert.False(hold.Holding);
-            hold.Release("nested");
-        });
+            Assert.False(hold.Release("nested"));
+            yield return Skills;
+            Assert.False(hold.Holding);
+            Assert.False(hold.Release("nested"));
+        }
+        hold.Begin(_ => Pass());
 
         hold.Release("outer");
 
@@ -46,11 +57,138 @@ public class TemplatePassHoldTests
     }
 
     [Fact]
+    public void ThePassStopsBetweenStepsAndIsHeldUntilTheLast()
+    {
+        var hold = Ready();
+        var finished = false;
+        IEnumerable<TemplatePassStep> Pass()
+        {
+            yield return Skills;
+            yield return Weapons;
+            finished = true;
+        }
+        hold.Begin(_ => Pass());
+        var done = new List<TemplatePassStep>();
+
+        Assert.False(hold.UnderWay);
+        Assert.True(hold.Advance("bar", TimeSpan.Zero, done.Add));
+        Assert.True(hold.Holding);
+        Assert.True(hold.UnderWay);
+        Assert.Equal(new[] { Skills }, done);
+
+        Assert.True(hold.Advance("bar", TimeSpan.Zero, done.Add));
+        Assert.True(hold.Holding);
+        Assert.False(finished);
+
+        Assert.False(hold.Advance("bar", TimeSpan.Zero, done.Add));
+        Assert.True(finished);
+        Assert.False(hold.Holding);
+        Assert.False(hold.UnderWay);
+        Assert.Equal(new[] { Skills, Weapons }, done);
+        Assert.False(hold.Advance("bar", TimeSpan.Zero, done.Add));
+    }
+
+    [Fact]
+    public void StepsShareAFrameUntilItsBudgetIsUsedUp()
+    {
+        var hold = Ready();
+        hold.Begin(_ => new[] { Skills, Weapons });
+        var done = new List<TemplatePassStep>();
+
+        Assert.False(hold.Advance("bar", TimeSpan.FromMinutes(1), done.Add));
+
+        Assert.Equal(new[] { Skills, Weapons }, done);
+    }
+
+    // Something asks for a modded template between two frames of the pass.
+    [Fact]
+    public void AReleaseBetweenStepsRunsTheRestAtOnce()
+    {
+        var hold = Ready();
+        var ran = new List<string>();
+        IEnumerable<TemplatePassStep> Pass(string trigger)
+        {
+            ran.Add($"first for {trigger}");
+            yield return Skills;
+            ran.Add("second");
+            yield return Weapons;
+            ran.Add("last");
+        }
+        hold.Begin(Pass);
+
+        hold.Advance("bar", TimeSpan.Zero, _ => { });
+        Assert.True(hold.Release("load of SkillTemplate"));
+
+        Assert.Equal(new[] { "first for bar", "second", "last" }, ran);
+        Assert.False(hold.Holding);
+        Assert.False(hold.Advance("bar", TimeSpan.Zero, _ => { }));
+    }
+
+    // The scene polls retry what a failed pass left pending, so it must not stay held, and the
+    // scopes it opened have to close.
+    [Fact]
+    public void APassThatThrowsIsOverAndClosesItsScopes()
+    {
+        var hold = Ready();
+        var closed = false;
+        IEnumerable<TemplatePassStep> Pass()
+        {
+            try
+            {
+                yield return Skills;
+                throw new InvalidOperationException("broken");
+            }
+            finally
+            {
+                closed = true;
+            }
+        }
+        hold.Begin(_ => Pass());
+
+        Assert.True(hold.Advance("bar", TimeSpan.Zero, _ => { }));
+        Assert.False(closed);
+        Assert.Throws<InvalidOperationException>(() => hold.Release("load"));
+
+        Assert.True(closed);
+        Assert.False(hold.Holding);
+        Assert.False(hold.UnderWay);
+        Assert.False(hold.Release("again"));
+    }
+
+    // The loading bar is told of each step, and an error there is not one of the pass.
+    [Fact]
+    public void AnErrorInTheReportOfAStepLeavesTheRestOfThePassToRun()
+    {
+        var hold = Ready();
+        var applied = new List<string>();
+        IEnumerable<TemplatePassStep> Pass()
+        {
+            foreach (var type in new[] { "SkillTemplate", "ArmyTemplate" })
+            {
+                applied.Add(type);
+                yield return new TemplatePassStep(type, Clones: true, 1);
+            }
+        }
+        hold.Begin(_ => Pass());
+
+        Assert.Throws<InvalidOperationException>(
+            () => hold.Advance("bar", TimeSpan.Zero, _ => throw new InvalidOperationException()));
+        Assert.True(hold.UnderWay);
+        Assert.True(hold.Release("bar, after an error"));
+
+        Assert.Equal(new[] { "SkillTemplate", "ArmyTemplate" }, applied);
+    }
+
+    [Fact]
     public void ACancelledHoldLeavesThePassToTheStartupEntryPoints()
     {
         var hold = Ready();
         var runs = 0;
-        hold.Begin(_ => runs++);
+        hold.Begin(_ =>
+        {
+            runs++;
+            return Array.Empty<TemplatePassStep>();
+        });
 
         hold.Cancel();
         hold.Release("load of SkillTemplate");
@@ -75,13 +213,17 @@ public class TemplatePassHoldTests
     {
         var hold = new TemplatePassHold();
         var runs = 0;
-        hold.Begin(_ => runs++);
+        hold.Begin(_ =>
+        {
+            runs++;
+            return Array.Empty<TemplatePassStep>();
+        });
 
         Assert.False(hold.Release("load of SkillTemplate"));
         hold.StartupReached();
 
         Assert.False(hold.Holding);
-        Assert.False(hold.Release("loading step"));
+        Assert.False(hold.Advance("loading step", TimeSpan.Zero, _ => { }));
         Assert.Equal(0, runs);
     }
 }
