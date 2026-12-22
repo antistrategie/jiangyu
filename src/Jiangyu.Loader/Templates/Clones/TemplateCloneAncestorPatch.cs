@@ -17,13 +17,22 @@ namespace Jiangyu.Loader.Templates;
 internal sealed class TemplateCloneAncestorPatch : IHarmonyPatchModule
 {
     private static readonly TemplateAncestorRegistry<DataTemplate> Registry = new();
+    // Clones under their own type, which only the family load that released a held pass takes.
+    private static readonly TemplateAncestorRegistry<DataTemplate> OwnTypeRegistry = new();
     private static readonly Dictionary<Type, (IntPtr NativeType, string Folder)> Types = new();
+    private static IntPtr _loadUnderWay;
     private static MelonLogger.Instance _log;
     private readonly TemplateCloneApplier _clones;
 
     public static bool Installed { get; private set; }
 
-    public TemplateCloneAncestorPatch(TemplateCloneApplier clones) => _clones = clones;
+    private readonly TemplatePassHold _hold;
+
+    public TemplateCloneAncestorPatch(TemplateCloneApplier clones, TemplatePassHold hold)
+    {
+        _clones = clones;
+        _hold = hold;
+    }
 
     public void Install(HarmonyLib.Harmony harmony, LoaderHarmonyPatchContext context)
     {
@@ -43,10 +52,25 @@ internal sealed class TemplateCloneAncestorPatch : IHarmonyPatchModule
         catch (Exception ex)
         {
             _log.Warning($"Deferred template ancestor registration unavailable, using eager registration: {ex.Message}");
+            // A family load that released a held pass would come back without its clones.
+            _hold.Cancel();
         }
     }
 
     public static void Remember(Type type, string id, DataTemplate clone)
+        => Remember(Registry, type, id, clone);
+
+    /// <summary>Remembers a clone under its own type, for <see cref="LoadUnderWay"/>.</summary>
+    public static void RememberOwnType(Type type, string id, DataTemplate clone)
+        => Remember(OwnTypeRegistry, type, id, clone);
+
+    /// <summary>Marks the load of <paramref name="type"/> now under way as one the clones of
+    /// that very type registered during. The game builds the family's table from its result
+    /// and replaces the one the clones went into, so this one result has to carry them. Any
+    /// other load of the type's folder returns the packaged assets alone.</summary>
+    public static void LoadUnderWay(Il2CppSystem.Type type) => _loadUnderWay = type.Pointer;
+
+    private static void Remember(TemplateAncestorRegistry<DataTemplate> registry, Type type, string id, DataTemplate clone)
     {
         if (!Types.TryGetValue(type, out var slot))
         {
@@ -54,24 +78,45 @@ internal sealed class TemplateCloneAncestorPatch : IHarmonyPatchModule
             slot = (nativeType.Pointer, DataTemplateLoader.GetBaseFolder(nativeType));
             Types[type] = slot;
         }
-        Registry.Remember(slot.NativeType, slot.Folder, id, clone);
+        registry.Remember(slot.NativeType, slot.Folder, id, clone);
     }
 
     private static void Postfix(string __0, Il2CppSystem.Type __1,
         ref Il2CppReferenceArray<UnityEngine.Object> __result)
     {
-        if (__1 == null || __result == null || !Registry.TryGet(__1.Pointer, __0, out var clones))
+        if (__1 == null)
             return;
+        var underWay = _loadUnderWay != IntPtr.Zero && _loadUnderWay == __1.Pointer;
+        if (underWay)
+            _loadUnderWay = IntPtr.Zero;
+        if (__result == null)
+            return;
+        if (underWay && OwnTypeRegistry.TryGet(__1.Pointer, __0, out var clones))
+            Append(ref __result, clones, __0);
+        // Conversations are not DataTemplates and keep a registry of their own.
+        if (underWay && ConversationManagerRegistry.ClonesOf(__1) is { Count: > 0 } conversations)
+            Append(ref __result, conversations);
+        if (Registry.TryGet(__1.Pointer, __0, out clones))
+            Append(ref __result, clones, __0);
+    }
 
-        using var timing = StartupTimings.Measure("deferred ancestor registration", __0);
-        var missing = TemplateAncestorRegistry<DataTemplate>.Missing(clones, LoadedIds(__result));
-        if (missing.Count == 0)
-            return;
-        var merged = new Il2CppReferenceArray<UnityEngine.Object>(__result.Length + missing.Count);
-        Il2CppGcWrites.CopyElements(__result.Pointer, 0, merged.Pointer, 0, __result.Length);
+    private static void Append(
+        ref Il2CppReferenceArray<UnityEngine.Object> result, IReadOnlyDictionary<string, DataTemplate> clones, string folder)
+    {
+        using var timing = StartupTimings.Measure("deferred ancestor registration", folder);
+        var missing = TemplateAncestorRegistry<DataTemplate>.Missing(clones, LoadedIds(result));
+        if (missing.Count > 0)
+            Append(ref result, missing);
+    }
+
+    private static void Append<T>(ref Il2CppReferenceArray<UnityEngine.Object> result, IReadOnlyList<T> missing)
+        where T : UnityEngine.Object
+    {
+        var merged = new Il2CppReferenceArray<UnityEngine.Object>(result.Length + missing.Count);
+        Il2CppGcWrites.CopyElements(result.Pointer, 0, merged.Pointer, 0, result.Length);
         for (var i = 0; i < missing.Count; i++)
-            Il2CppGcWrites.SetElement(merged, __result.Length + i, missing[i]);
-        __result = merged;
+            Il2CppGcWrites.SetElement(merged, result.Length + i, missing[i]);
+        result = merged;
     }
 
     private static IEnumerable<string> LoadedIds(Il2CppReferenceArray<UnityEngine.Object> loaded)

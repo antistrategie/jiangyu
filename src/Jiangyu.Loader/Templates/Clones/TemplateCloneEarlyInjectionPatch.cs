@@ -51,6 +51,7 @@ internal sealed class TemplateCloneEarlyInjectionPatch : IHarmonyPatchModule
 
     private static TemplateCloneApplier _templateCloneApplier;
     private static TemplatePatchCatalog _patches;
+    private static TemplatePassHold _hold;
     private static MelonLogger.Instance _log;
 
     /// <summary>The late template pass, run as the last prefix on every entry point this
@@ -59,8 +60,9 @@ internal sealed class TemplateCloneEarlyInjectionPatch : IHarmonyPatchModule
     /// is built or the save is read. Set by the replacement coordinator.</summary>
     public static Action<MelonLogger.Instance, string> LatePass { get; set; }
 
-    public TemplateCloneEarlyInjectionPatch(TemplateCloneApplier templateCloneApplier, TemplatePatchCatalog patches)
+    public TemplateCloneEarlyInjectionPatch(TemplateCloneApplier templateCloneApplier, TemplatePatchCatalog patches, TemplatePassHold hold)
     {
+        _hold = hold;
         _templateCloneApplier = templateCloneApplier;
         _patches = patches;
     }
@@ -233,6 +235,14 @@ internal sealed class TemplateCloneEarlyInjectionPatch : IHarmonyPatchModule
         var trigger = __originalMethod == null
             ? "entry"
             : $"{__originalMethod.DeclaringType?.Name}.{__originalMethod.Name}";
+        // Only a startup entry point still finds the pass held here.
+        if (_hold.Holding)
+            return;
+        RunLatePass(trigger);
+    }
+
+    private static void RunLatePass(string trigger)
+    {
         try
         {
             LatePass?.Invoke(_log, trigger);
@@ -241,6 +251,16 @@ internal sealed class TemplateCloneEarlyInjectionPatch : IHarmonyPatchModule
         {
             _log?.Error($"Template late pass at {trigger} failed: {ex}");
         }
+    }
+
+    /// <summary>The pass a startup entry point runs, as one call: the clones, then everything
+    /// that follows them.</summary>
+    public static void RunHeldPass(string trigger)
+    {
+        StartupTimings.MarkOnce("held template pass", detail: trigger);
+        using var scans = TemplateFolderScans.BeginPass();
+        EnsureClonesNow(trigger);
+        RunLatePass(trigger);
     }
 
     private static Type ResolveSaveSystemType()
@@ -258,14 +278,20 @@ internal sealed class TemplateCloneEarlyInjectionPatch : IHarmonyPatchModule
         return null;
     }
 
-    private static void CreateNewGamePrefix() => EnsureClonesNow("CreateNewGame");
+    private static void CreateNewGamePrefix()
+    {
+        _hold.Release("CreateNewGame");
+        EnsureClonesNow("CreateNewGame");
+    }
 
     private static void StartupEntryPrefix(MethodBase __originalMethod)
     {
         var trigger = __originalMethod == null
             ? "Startup"
             : $"{__originalMethod.DeclaringType?.Name}.{__originalMethod.Name}";
-        EnsureClonesNow(trigger);
+        _hold.StartupReached();
+        if (!_hold.Holding)
+            EnsureClonesNow(trigger);
     }
 
     private static void LoadEntryPrefix(MethodBase __originalMethod)
@@ -273,6 +299,7 @@ internal sealed class TemplateCloneEarlyInjectionPatch : IHarmonyPatchModule
         var trigger = __originalMethod == null
             ? "LoadGame"
             : $"{__originalMethod.DeclaringType?.Name}.{__originalMethod.Name}";
+        _hold.Release(trigger);
         EnsureClonesNow(trigger);
 
         // A save resolves its conversations through ConversationTemplate.GetAll(). Anything
@@ -288,6 +315,7 @@ internal sealed class TemplateCloneEarlyInjectionPatch : IHarmonyPatchModule
 
         StartupTimings.MarkOnce("starting early template registration");
         using var timing = StartupTimings.Measure("early template registration", trigger);
+        using var scans = TemplateFolderScans.BeginPass();
         _templateCloneApplier.ResetApplyState();
         var applied = _templateCloneApplier.TryApply(new Jiangyu.Loader.Logging.LoaderLog(_log));
         StartupTimings.MarkOnce("after first early template registration", memory: true);

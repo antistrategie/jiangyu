@@ -1,5 +1,6 @@
 using Il2CppInterop.Runtime;
 using Jiangyu.Loader.Bundles;
+using Jiangyu.Loader.Diagnostics;
 using Jiangyu.Loader.Replacements;
 using Jiangyu.Loader.Runtime.Localisation;
 using Jiangyu.Loader.Runtime.Patching;
@@ -25,6 +26,7 @@ internal class ReplacementCoordinator
     private readonly TemplatePatchApplier _templatePatchApplier;
     private readonly TemplateCloneCatalog _templateClones;
     private readonly TemplateCloneApplier _templateCloneApplier;
+    private readonly TemplatePassHold _templateHold = new();
     private readonly LoaderHarmonyPatchInstaller _harmonyPatchInstaller;
     private LocaleApplier _localeApplier;
     // Per-SMR dedupe so an SMR already handled is skipped on later sweeps, alongside the
@@ -73,8 +75,12 @@ internal class ReplacementCoordinator
             new IHarmonyPatchModule[]
             {
                 new StandingPortraitDisplayPatch(portraits),
-                new TemplateCloneEarlyInjectionPatch(_templateCloneApplier, _templatePatches),
-                new TemplateCloneAncestorPatch(_templateCloneApplier),
+                new TemplateCloneEarlyInjectionPatch(_templateCloneApplier, _templatePatches, _templateHold),
+                new GameDataLoadingPatch(_templateHold),
+                new GameDataPreloadPatch(),
+                new TemplateFolderLoadPatch(_templateHold, () => _templateClones.EnumerateByType().Select(entry => entry.Key)
+                    .Concat(_templatePatches.EnumerateByType().Select(entry => entry.Key))),
+                new TemplateCloneAncestorPatch(_templateCloneApplier, _templateHold),
                 new AudioReplacementPatch(_catalog.Assets),
                 new Jiangyu.Loader.Replacements.ElementSpawnReplacementPatch(this),
                 new ConversationManagerTrackingPatch(),
@@ -127,6 +133,8 @@ internal class ReplacementCoordinator
         // pass for code mods that read templates there.
         if (!_templatePatchApplier.HasPendingPatches && !_templateCloneApplier.HasPendingClones)
             _templateWorkSeen = true;
+        else
+            _templateHold.Begin(TemplateCloneEarlyInjectionPatch.RunHeldPass);
         foreach (var (mod, manifest) in templates)
         {
             var counts = LoadReport.For(mod.Name);
@@ -138,6 +146,7 @@ internal class ReplacementCoordinator
         _localeApplier = new LocaleApplier(plan.LoadableMods, _templateClones, _templatePatches)
         {
             TemplateHeld = IsTemplateHeld,
+            TemplatesHeld = () => _templateHold.Holding,
             // A held clone has no fields to translate yet, whoever owns the text.
             BlockHeld = (owner, type, id) => _templatePatchApplier.HeldBlocks.Contains(
                     owner, name => TemplateRuntimeAccess.SameTemplateSpace(type, name), id)
@@ -152,12 +161,13 @@ internal class ReplacementCoordinator
     /// block or clone waiting on a template another loader has not registered, a type whose
     /// templates are not live yet, or a scoped locale re-run that could not complete.</summary>
     public bool HasDeferredTemplateWork
-        => !_templatePatchApplier.HeldBlocks.IsEmpty
+        => !_templateHold.Holding
+            && (!_templatePatchApplier.HeldBlocks.IsEmpty
             || !_templateCloneApplier.LateSources.IsEmpty
             || _templatePatchApplier.HasPendingPatches
             || _templateCloneApplier.HasPendingClones
             || _postWorkPending
-            || (_localeApplier?.ScopePending ?? false);
+            || (_localeApplier?.ScopePending ?? false));
 
     // A clone of a type without re-inheritance waits for its source's held patches, with one
     // exception: a source block that itself waits on this clone. Then the clone copies the
@@ -255,6 +265,7 @@ internal class ReplacementCoordinator
     public void ApplyReplacements(MelonLogger.Instance log, bool includeTextures = true)
     {
         using var timing = StartupTimings.Measure("replacement pass");
+        using var scans = TemplateFolderScans.BeginPass();
         _templatePatchApplier.BeginPass();
         try
         {
@@ -319,6 +330,13 @@ internal class ReplacementCoordinator
 
         if (visualReplacements > 0 || textureMutations > 0)
             log.Msg($"Applied {visualReplacements} visual replacement(s) and {textureMutations} texture mutation(s).");
+
+        if (_templateHold.Holding)
+        {
+            GameDataPreload.Start(_templateHold, log);
+            _localeApplier?.Apply(log);
+            return;
+        }
 
         // Clones first, held clones included: patches may target the newly registered cloneIds,
         // and a ref to one resolves only if the clone exists when the op applies.
@@ -386,6 +404,7 @@ internal class ReplacementCoordinator
 
     private void ApplyLate(MelonLogger.Instance log, string trigger)
     {
+        using var scans = TemplateFolderScans.BeginPass();
         _templatePatchApplier.BeginPass();
         try
         {
@@ -607,7 +626,8 @@ internal class ReplacementCoordinator
     {
         ReportLate(log);
 
-        if (_memoryAfterPassesReported)
+        // The scene the pass runs in reports for the whole of startup.
+        if (_memoryAfterPassesReported || _templateHold.Holding)
             return;
         _memoryAfterPassesReported = true;
         MemoryReport.Write(log, "after replacement passes", describeMachine: false);

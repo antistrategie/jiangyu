@@ -90,6 +90,14 @@ internal static class Il2CppGcWrites
         IL2CPP.il2cpp_gc_wbarrier_set_field(array, (IntPtr)slot, value);
     }
 
+    /// <summary>The object at <paramref name="index"/> of a native reference array, without
+    /// a managed wrapper for it.</summary>
+    public static unsafe IntPtr ElementPointer(IntPtr array, int index)
+    {
+        CheckedElementClass(array, index, 1, out var elementSize);
+        return *(IntPtr*)((byte*)array + ArrayDataOffset + (long)index * elementSize);
+    }
+
     /// <summary>
     /// Copies <paramref name="count"/> elements between two native arrays of
     /// the same element layout, keeping the elements themselves (no string

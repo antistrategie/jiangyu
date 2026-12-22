@@ -151,6 +151,83 @@ The 5.760 s eager `EffectListTemplate` cache load disappears. Resident
 process memory after startup remains similar at 3.7 GB versus 3.6 GB.
 These are local startup measurements, not a prediction for another PC.
 
+## Shared folder scans
+
+Implemented in `src/Jiangyu.Loader/Templates/TemplateFolderScans.cs`.
+
+`Resources.LoadAll(folder, type)` walks and loads the whole folder on every call to tell each
+asset's script class. Every item type loads from `Data/Items/`, so one template pass walks that
+folder ten times at about 0.2 s each, and `Data/Configs/` five times at about 0.3 s. During a
+pass, a folder's second request loads it once as `DataTemplate`, and that request and every later
+one is answered from the result by class.
+
+With WOMENACE on 2026-12-22 (1,425 clones, 16,059 patch ops) this takes the splash screen from
+29.4 s to 27.2 s after launch. Every family's entries come out the same and in the same order.
+
+## Holding the pass for the loading bar
+
+Implemented in `src/Jiangyu.Loader/Templates/TemplatePassHold.cs`.
+
+The game reads its gameplay templates in the `GameStartConfig.InitializeGame` coroutine, after
+the splash and behind a loading bar. A pass run from `SceneStateSettings.Awake` makes the game
+load the same data ahead of the splash instead, so the whole pass waits for the coroutine's
+first resumption. It is never split by family, because the game reaches most templates through
+another family's references and clones and patches refer across families.
+
+- A `Resources.LoadAll` for a family any mod clones or patches releases the pass first, whoever
+  asks. That load's own result also carries the clones, because the game replaces the family's
+  table with it. A `Resources.Load` of a modded type by path releases the pass too.
+- The splash reads `UIConfig`, `GameConfig` and every player setting's default, and keeps the
+  defaults for the session. When any mod edits one of those types nothing is held.
+- The loading overlay picks its quote from `LoadingQuoteConfig` before the loading bar is drawn,
+  so that one screen shows a quote the game ships.
+- A template the splash reaches only through a reference from an unmodded asset passes neither
+  hook. Player settings are the one such case known to keep what it read.
+- A lookup of a modded family before `SceneStateSettings.Awake`, such as in a mod's `OnInit`,
+  cancels the hold, so the pass runs at that `Awake`. A pass run sooner leaves clones pending
+  and builds some skills' event handlers twice, and `OnTemplatesApplied` would reach systems
+  that have not had their `OnInit`.
+- `StrategyConfig` reaches most items and units, and loads in the background while the intro film
+  plays (`GameDataPreload`). It starts once the film is on screen: a blocking load waits for
+  every background load ahead of it, so an earlier start holds the film back. It leaves the
+  process about 0.3 GB larger, so a PC with under 12 GB of RAM goes without.
+- Unity drops unused assets as a scene opens, and a reference held in a .NET static does not
+  count as a use. The loaded config carries `HideFlags.DontUnloadUnusedAsset`, and a load still
+  under way is finished and marked before the title scene opens. Without the mark the title scene
+  unloads 116,845 objects instead of 127, and the game reads 5.4 GB a second time.
+- `Resources.UnloadUnusedAssets` follows the pass. Unity otherwise drops what the pass loaded and
+  nothing kept as the title scene opens, which is already open by then.
+- `OnTemplatesApplied` fires after the splash. A mod that changes the splash from it is too late.
+
+Headless boots with WOMENACE on 2026-12-22, one boot each, film skipped after 2 s unless noted.
+These are local measurements, not a prediction for another PC.
+
+| Boot | Splash | Title menu | Read before the splash |
+| --- | --- | --- | --- |
+| Loader alone, no mods | 12.9 s | 21.0 s | 1.2 GB |
+| Pass at startup, no shared scans | 29.4 s | 31.9 s | 7.7 GB |
+| Pass at startup | 27.2 s | 29.7 s | 7.7 GB |
+| Pass held | 14.6 s | 25.7 s | about 2 GB |
+
+Time from the end of the film to the title menu, and the film's length, by profile of
+`lowspec.py` (`laptop8` allows 5 GB of memory and two cores). Every boot reads about 8 GB. A film
+skipped after 2 s also stays up about 1.6 s longer with the background load, which has to finish
+before the title scene opens. Counted from launch the menu still comes 4 to 5 s sooner.
+
+| Boot | Film | This PC | `laptop8` |
+| --- | --- | --- | --- |
+| Held, with the background load | 2 s | 6.5 s | 7.0 s |
+| Held, with the background load | 8 s | 6.7 s | 7.1 s |
+| Held, without it | 2 s | 12.7 s | 12.8 s |
+| Held, without it | 8 s | 12.8 s | 12.9 s |
+
+The film keeps 60 frames a second apart from one 48 ms frame as the load begins.
+
+A walk of every instance field of every loaded `ScriptableObject` (14,144 at the title, 14,296 in
+a new campaign, 14,239 in a loaded save) finds the same objects and values whether the pass is
+held, released early by a mod's lookup, or run at startup, apart from random seeds and picks,
+input timing and text caches.
+
 ## Session re-registration
 
 Implemented in `src/Jiangyu.Loader/Templates/Clones/TemplateCloneEarlyInjectionPatch.cs`.

@@ -1350,6 +1350,9 @@ internal sealed class TemplateCloneApplier
     private static void MirrorCloneToAncestors(
         Type resolvedType, string cloneId, DataTemplate clone, LoaderLog log)
     {
+        if (TemplateCloneAncestorPatch.Installed)
+            TemplateCloneAncestorPatch.RememberOwnType(resolvedType, cloneId, clone);
+
         var dataTemplateType = typeof(DataTemplate);
         var current = resolvedType.BaseType;
         while (current != null && dataTemplateType.IsAssignableFrom(current))

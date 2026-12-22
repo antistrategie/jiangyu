@@ -63,6 +63,13 @@ internal sealed class LocaleApplier
     /// template stay.</summary>
     public Func<string, string, string, bool> BlockHeld { get; set; }
 
+    /// <summary>Whether the template pass is still held. The code and UI strings apply then,
+    /// and the template text waits for the pass, since writing it would load the templates.</summary>
+    public Func<bool> TemplatesHeld { get; set; }
+
+    // The language whose code and UI strings were installed while the template pass was held.
+    private string _heldToken;
+
     public LocaleApplier(
         IReadOnlyList<DiscoveredMod> mods, TemplateCloneCatalog clones, TemplatePatchCatalog patches)
     {
@@ -87,6 +94,7 @@ internal sealed class LocaleApplier
     public void NotifyTemplatesChanged()
     {
         _appliedToken = null;
+        _heldToken = null;
         // Every chained clone is rebuilt from its source on a full pass: all inherited text
         // is decided again.
         _inherited.Decided?.Clear();
@@ -254,6 +262,9 @@ internal sealed class LocaleApplier
         var token = state == LocaleResolver.State.Translatable ? code : "<source>";
         if (_appliedToken == token)
             return true;
+        var templatesHeld = TemplatesHeld?.Invoke() == true;
+        if (templatesHeld && _heldToken == token)
+            return false;
 
         var plan = LocalePlanner.Build(_poSources ??= ReadPoSources(log), state, code, revertFirst);
         plan = WithoutHeld(plan);
@@ -262,6 +273,11 @@ internal sealed class LocaleApplier
         // falls back to the English literal.
         Jiangyu.Sdk.Locale.Install(plan.Ui);
         GameTextReplacer.Apply(log, token, state != LocaleResolver.State.Translatable);
+        if (templatesHeld)
+        {
+            _heldToken = token;
+            return false;
+        }
 
         if (plan.LoadList.Count > 0 || plan.Conversations.Count > 0)
         {

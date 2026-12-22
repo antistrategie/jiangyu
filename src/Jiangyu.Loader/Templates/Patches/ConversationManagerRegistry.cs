@@ -170,6 +170,18 @@ internal static class ConversationManagerRegistry
             InjectSingleCloneIntoManager(managerCache, prepared);
     }
 
+    /// <summary>The registered clones, when <paramref name="type"/> is the conversation type
+    /// itself, and otherwise null. For a load of the game's conversations that the clones
+    /// registered during, whose result replaces the list they went into.</summary>
+    public static IReadOnlyList<UnityEngine.Object> ClonesOf(Il2CppSystem.Type type)
+    {
+        PreparedClone[] snapshot;
+        lock (Sync) snapshot = Clones.ToArray();
+        if (snapshot.Length == 0 || Il2CppType.From(snapshot[0].CloneType).Pointer != type.Pointer)
+            return null;
+        return snapshot.Select(prepared => (UnityEngine.Object)prepared.TypedWrapper).ToArray();
+    }
+
     /// <summary>
     /// Adds every registered clone to the game's own list of conversations, the static
     /// <c>ConversationTemplate.s_AllConversationTemplates</c> behind <c>GetAll()</c>.
