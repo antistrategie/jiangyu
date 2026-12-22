@@ -56,7 +56,7 @@ internal class ModContentCoordinator
                 new TemplateCloneEarlyInjectionPatch(_templateCloneApplier, _templatePatches, _templateHold),
                 new GameDataLoadingPatch(_templateHold, MeasureTemplatePass),
                 new GameDataPreloadPatch(),
-                new TemplateFolderLoadPatch(_templateHold, ModdedTypeNames),
+                new TemplateFolderLoadPatch(_templateHold, ModdedTypeNames, EditLoadingQuotes),
                 new TemplateCloneAncestorPatch(_templateCloneApplier, _templateHold),
                 new ConversationManagerTrackingPatch(),
                 new SavedEventGuardPatch(),
@@ -76,6 +76,24 @@ internal class ModContentCoordinator
 
     private IEnumerable<string> ModdedTypeNames() => _templateClones.EnumerateByType().Select(entry => entry.Key)
         .Concat(_templatePatches.EnumerateByType().Select(entry => entry.Key));
+
+    // A clone copies its source as the game ships it, so a cloned config waits for the pass.
+    private void EditLoadingQuotes(MelonLogger.Instance log)
+    {
+        const string type = TemplateFolderLoadPatch.LoadingQuoteTypeName;
+        if (_templateClones.EnumerateByType().Any(entry => entry.Key == type))
+            return;
+        _templateWorkSeen = true;
+        _templatePatchApplier.BeginPass();
+        try
+        {
+            _templatePatchApplier.TryApplyAhead(type, log);
+        }
+        finally
+        {
+            _templatePatchApplier.EndPass();
+        }
+    }
 
     private TemplatePassProgress MeasureTemplatePass() => new(
         _templateClones.EnumerateByType().Select(entry => (entry.Key, true, entry.Value.Count))

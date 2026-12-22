@@ -15,24 +15,28 @@ namespace Jiangyu.Loader.Templates;
 /// mods clone or patch, so a caller sees no less of the mods' work than it does without a hold,
 /// and answers the call from <see cref="TemplateFolderLookup"/> while the game loads.
 /// While a pass is held, a prefix on <c>Resources.Load(string, Type)</c> does the same for a
-/// modded template read by its own path, as the game reads its config assets. A template
-/// reached through a reference from an unmodded asset passes neither.
+/// modded template read by its own path, as the game reads its config assets. The loading
+/// screen's quotes are edited there on their own. A template reached through a reference from an
+/// unmodded asset passes neither.
 /// </summary>
 internal sealed class TemplateFolderLoadPatch : IHarmonyPatchModule
 {
     // JIANGYU-CONTRACT: LoadingOverlay.Show (RVA 0x88D030) reads this config by path and picks
     // one quote as the game's loading step opens, before the overlay has been drawn. A release
-    // there would run the pass on the film's last frame, so that one loading screen shows a
-    // quote the game ships.
-    private const string LoadingQuoteTypeName = "LoadingQuoteConfig";
+    // there would run the pass on the film's last frame, so its patches go in ahead of the rest.
+    // The config holds text alone and refers to no other template.
+    public const string LoadingQuoteTypeName = "LoadingQuoteConfig";
 
     private static TemplatePassHold _hold;
     private static MelonLogger.Instance _log;
     private static Func<IEnumerable<string>> _moddedTypeNames;
+    private static Action<MelonLogger.Instance> _editLoadingQuotes;
     private static List<IntPtr> _moddedClasses;
 
-    public TemplateFolderLoadPatch(TemplatePassHold hold, Func<IEnumerable<string>> moddedTypeNames)
+    public TemplateFolderLoadPatch(TemplatePassHold hold, Func<IEnumerable<string>> moddedTypeNames,
+        Action<MelonLogger.Instance> editLoadingQuotes)
     {
+        _editLoadingQuotes = editLoadingQuotes;
         _hold = hold;
         _moddedTypeNames = moddedTypeNames;
     }
@@ -101,7 +105,11 @@ internal sealed class TemplateFolderLoadPatch : IHarmonyPatchModule
     {
         try
         {
-            if (_hold.Holding && IsModded(__1, orAncestor: false) && __1.Name != LoadingQuoteTypeName)
+            if (!_hold.Holding || !IsModded(__1, orAncestor: false))
+                return;
+            if (__1.Name == LoadingQuoteTypeName)
+                _hold.RunAhead(() => _editLoadingQuotes(_log));
+            else
                 Release(__1);
         }
         catch (Exception ex)

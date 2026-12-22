@@ -78,6 +78,23 @@ internal sealed class TemplatePassHold
         return true;
     }
 
+    /// <summary>Runs work that nothing else in the pass depends on ahead of it, as one of its own
+    /// steps would run. Does nothing once the pass has started, or before it could.</summary>
+    public void RunAhead(Action work)
+    {
+        if (!Holding || UnderWay || !_startupReached)
+            return;
+        _stepping = true;
+        try
+        {
+            work();
+        }
+        finally
+        {
+            _stepping = false;
+        }
+    }
+
     private bool CanRun()
     {
         if (!Holding)

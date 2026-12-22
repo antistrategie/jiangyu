@@ -144,6 +144,17 @@ internal sealed partial class TemplatePatchApplier
         }
     }
 
+    /// <summary>One type's patches on their own, ahead of the pass, which then leaves the type
+    /// alone.</summary>
+    public void TryApplyAhead(string templateTypeName, MelonLogger.Instance log)
+    {
+        foreach (var typeEntry in _catalog.EnumerateByType())
+        {
+            if (typeEntry.Key == templateTypeName && !_appliedTypes.Contains(templateTypeName))
+                TryApplyType(templateTypeName, typeEntry.Value, log);
+        }
+    }
+
     /// <summary>Starts a pass. The existence lookups made during it share one enumeration
     /// per ScriptableObject type, so a pass reads each type once however many templates it
     /// checks. The coordinator brackets every pass with this and <see cref="EndPass"/>.</summary>

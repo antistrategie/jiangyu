@@ -226,4 +226,53 @@ public class TemplatePassHoldTests
         Assert.False(hold.Advance("loading step", TimeSpan.Zero, _ => { }));
         Assert.Equal(0, runs);
     }
+
+    // The loading screen's quotes are edited as the game reads them, which is ahead of the bar.
+    [Fact]
+    public void WorkAheadOfThePassRunsAsAStepAndLeavesThePassHeld()
+    {
+        var hold = Ready();
+        var passes = 0;
+        IEnumerable<TemplatePassStep> Pass()
+        {
+            passes++;
+            yield return Skills;
+            yield return Weapons;
+        }
+        hold.Begin(_ => Pass());
+        var ran = 0;
+        void Work()
+        {
+            ran++;
+            Assert.False(hold.Holding);
+            Assert.False(hold.Release("nested"));
+        }
+
+        hold.RunAhead(Work);
+        Assert.Equal(1, ran);
+        Assert.Equal(0, passes);
+        Assert.True(hold.Holding);
+        Assert.False(hold.UnderWay);
+
+        Assert.Throws<InvalidOperationException>(() => hold.RunAhead(() => throw new InvalidOperationException()));
+        Assert.True(hold.Holding);
+
+        hold.Advance("bar", TimeSpan.Zero, _ => { });
+        hold.RunAhead(Work);
+        hold.Release("rest");
+        hold.RunAhead(Work);
+        Assert.Equal(1, ran);
+        Assert.Equal(1, passes);
+    }
+
+    [Fact]
+    public void NothingRunsAheadOfThePassBeforeItCouldRunItself()
+    {
+        var hold = new TemplatePassHold();
+        hold.Begin(_ => new[] { Skills });
+
+        hold.RunAhead(() => Assert.Fail("ran too soon"));
+
+        Assert.True(hold.Holding);
+    }
 }

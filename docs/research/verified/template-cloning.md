@@ -216,8 +216,10 @@ drawn about every 100 ms, and the game's own step starts once it is done.
   templates up every frame ahead of `OnTemplatesApplied` can find a clone before its patches.
 - The splash reads `UIConfig`, `GameConfig` and every player setting's default, and keeps the
   defaults for the session. When any mod edits one of those types nothing is held.
-- The loading overlay picks its quote from `LoadingQuoteConfig` before the loading bar is drawn,
-  so that one screen shows a quote the game ships.
+- The loading overlay picks its quote from `LoadingQuoteConfig` before the loading bar is drawn, so
+  the patches of that type go in on their own as it is read. The config holds text alone and refers
+  to no other template. Translations of it follow with the pass, so that one screen shows a mod's
+  quote as the mod wrote it.
 - A template the splash reaches only through a reference from an unmodded asset passes neither
   hook. Player settings are the one such case known to keep what it read.
 - A lookup of a modded family before `SceneStateSettings.Awake`, such as in a mod's `OnInit`,
