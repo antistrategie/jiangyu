@@ -421,13 +421,7 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
         }
         _log.Info($"  [timing] Template compilation: {phaseSw.Elapsed.TotalSeconds:F1}s");
 
-        var compiledManifest = ModManifest.FromJson(manifest.ToJson());
-        compiledManifest.CompiledForUnity = gameVersion?.ToString();
-        compiledManifest.CompiledForJiangyu = JiangyuVersion.Current;
-        // `imports` is a compile-time build input (which host rips to pull before the
-        // bake), not runtime metadata. The loader never reads it, so keep it out of the
-        // shipped manifest rather than leaking host-asset names into every distribution.
-        compiledManifest.Imports = null;
+        var compiledManifest = CompiledManifest(manifest, gameVersion?.ToString());
 
         // The compiled template program ships beside the manifest in its own
         // templates.json, so jiangyu.json stays a lean identity record the loader scans
@@ -850,6 +844,19 @@ public sealed class CompilationService(ILogSink log, IProgressSink progress)
 
         await ScanAsync("code", "*.cs", LocalisationCompiler.ExtractUiKeys);
         await ScanAsync("unity", "*.uxml", LocalisationCompiler.ExtractUxmlUiKeys);
+    }
+
+    internal static ModManifest CompiledManifest(ModManifest manifest, string? gameUnityVersion)
+    {
+        var compiled = ModManifest.FromJson(manifest.ToJson());
+        compiled.CompiledForUnity = gameUnityVersion;
+        compiled.CompiledForJiangyu = JiangyuVersion.Current;
+        compiled.TextureReplacements = [];
+        // `imports` is a compile-time build input (which host rips to pull before the
+        // bake), not runtime metadata. The loader never reads it, so keep it out of the
+        // shipped manifest rather than leaking host-asset names into every distribution.
+        compiled.Imports = null;
+        return compiled;
     }
 
     /// <summary>

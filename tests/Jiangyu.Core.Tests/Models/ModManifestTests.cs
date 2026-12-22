@@ -1,3 +1,4 @@
+using Jiangyu.Core.Compile;
 using Jiangyu.Core.Models;
 using Jiangyu.Shared.Bundles;
 
@@ -56,6 +57,15 @@ public class ModManifestTests
         Assert.Equal("Minimal", manifest.Name);
         Assert.Null(manifest.Author);
         Assert.Null(manifest.Description);
+    }
+
+    // Loaders up to 1.4.16 match every texture by name when the field is missing.
+    [Fact]
+    public void ACompiledManifestTellsOlderLoadersToReplaceNoTextures()
+    {
+        var compiled = CompilationService.CompiledManifest(ModManifest.CreateDefault("MyMod"), "6000.0.1f1");
+
+        Assert.Contains("\"textureReplacements\": []", compiled.ToJson());
     }
 
     [Fact]

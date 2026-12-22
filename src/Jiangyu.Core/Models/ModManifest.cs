@@ -77,6 +77,13 @@ public sealed class ModManifest
     [JsonPropertyName("additionPrefabs")]
     public List<string>? AdditionPrefabs { get; set; }
 
+    /// <summary>
+    /// Always empty, stamped by the compiler. Loaders up to 1.4.16 swap the game's textures
+    /// for the mod's of the same name when a manifest does not have this.
+    /// </summary>
+    [JsonPropertyName("textureReplacements")]
+    public List<string>? TextureReplacements { get; set; }
+
     // The Jiangyu requirement is stamped at compile time as compiledForJiangyu, not
     // hardcoded here, so a scaffolded mod starts with no dependencies. A modder adds a
     // hard floor (e.g. "Jiangyu >= 1.3.0") to Depends only when they need one.

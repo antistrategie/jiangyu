@@ -112,6 +112,7 @@ The compiler writes additional fields into `compiled/jiangyu.json`. **Don't auth
 | `additionPrefabs`   | logical names of prefab addition bundles staged into the compiled output (see [Prefabs](/assets/additions/prefabs)) |
 | `compiledForUnity`  | the game's Unity version stamped at compile time, so the loader can compare it to the running game and warn on a build mismatch |
 | `compiledForJiangyu`| the Jiangyu toolchain version that built the mod; the loader warns when it's newer than the installed loader |
+| `textureReplacements` | always empty, so that a loader up to 1.4.16 does not swap the game's textures for the mod's of the same name |
 
 The compiled template program (the patch and clone directives emitted from `templates/*.kdl`) is **not** in the manifest. It ships beside it as `compiled/templates.json`, so `jiangyu.json` stays a small identity record the loader scans cheaply. A mod with no patches or clones ships no `templates.json`.
 
