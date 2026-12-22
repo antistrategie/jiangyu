@@ -2,6 +2,10 @@
 
 Changes relevant to modders building with Jiangyu, and to players running Jiangyu mods where they can see the difference. Entries are scoped Loader, Compiler, Studio, CLI, MCP or SDK.
 
+## 1.15.0
+
+- (Loader) Fixed an error on spawning a vehicle with no weapon slots while another mod patches the game's twin-fire check
+
 ## 1.4.16
 
 - (Loader) Fixed one-time cloned events playing twice and cloned barks playing twice as often
